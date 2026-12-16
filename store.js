@@ -110,7 +110,12 @@ async function mysqlStore() {
       await boot.query(`CREATE DATABASE IF NOT EXISTS \`${dbName}\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`);
       await boot.end();
     } catch (err) {
-      if (err.code === 'ER_ACCESS_DENIED_ERROR' || err.code === 'ECONNREFUSED') throw new Error('MySQL connection failed: ' + err.message);
+      const fatal = ['ER_ACCESS_DENIED_ERROR', 'ECONNREFUSED', 'ENOTFOUND', 'ETIMEDOUT', 'EHOSTUNREACH', 'HANDSHAKE_SSL_ERROR'];
+      const code = err.code || (err.errors && err.errors[0] && err.errors[0].code) || '';
+      if (fatal.includes(code) || /ssl|certificate/i.test(err.message || '')) {
+        const detail = err.message || (err.errors && err.errors.map((x) => x.message).join('; ')) || code;
+        throw new Error(`MySQL connection failed (${code || 'error'}) to ${cfg.host}:${cfg.port} as user "${cfg.user}", SSL ${cfg.ssl ? 'on' : 'off'}: ${detail}`);
+      }
     }
   }
   const pool = mysql.createPool({ ...cfg, ...(e.MYSQL_URL ? {} : { database: dbName }), waitForConnections: true, connectionLimit: 10, charset: 'utf8mb4', dateStrings: true });
