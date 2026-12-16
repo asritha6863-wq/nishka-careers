@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Careers | Nishka Jewellery</title>
+<meta name="description" content="Build a career crafting elegance. Register and apply for open roles at Nishka Jewellery.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;1,400;1,500&family=Jost:wght@300;400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+<div class="topbar">Now hiring across stores, design studio and head office</div>
+
+<header class="header">
+  <a class="logo" href="index.html" aria-label="Nishka Jewellery">
+    <img src="logo.png" alt="Nishka Momentous Jewellery">
+  </a>
+  <nav class="nav" id="nav" aria-label="Main">
+    <a href="#why">Why Nishka</a>
+    <a href="#openings">Open Roles</a>
+    <a href="#life">Life at Nishka</a>
+    <a href="#process">Hiring Process</a>
+    <a href="#faq">FAQ</a>
+  </nav>
+  <div class="header-actions">
+    <div id="authLinks"></div>
+    <button class="burger" id="burger" aria-label="Menu" aria-expanded="false"><span></span><span></span><span></span></button>
+  </div>
+</header>
+
+<main id="top">
+  <section class="hero">
+    <div class="hero-bg"><i class="ring r1"></i><i class="ring r2"></i><i class="ring r3"></i></div>
+    <div class="hero-content">
+      <p class="eyebrow">Careers at Nishka</p>
+      <h1>Crafted for every moment. Build a career that shines.</h1>
+      <p class="hero-text">Create your candidate account, complete your profile once and apply to roles across our stores, design studio and head office.</p>
+      <div class="hero-btns">
+        <a href="#" class="btn btn-white" data-auth="register">Register Now</a>
+        <a href="#openings" class="btn btn-outline">View Openings</a>
+      </div>
+    </div>
+  </section>
+
+  <section class="stats">
+    <div><strong data-count="25">0</strong><span>Years of craftsmanship</span></div>
+    <div><strong data-count="40">0</strong><span>Stores &amp; counting</span></div>
+    <div><strong data-count="600">0</strong><span>Team members</span></div>
+    <div><strong data-count="1">0</strong><span>Million+ happy customers</span></div>
+  </section>
+
+  <section class="section" id="why">
+    <div class="section-head">
+      <p class="eyebrow">Why Nishka</p>
+      <h3>Where craft meets <em>career</em></h3>
+      <p class="lead">We design jewellery for life's most meaningful moments. The people behind it make the difference.</p>
+    </div>
+    <div class="cards">
+      <article class="card"><div class="icon">◇</div><h4>Learn the craft</h4><p>Train with master artisans and gemologists. Certified courses are sponsored.</p></article>
+      <article class="card"><div class="icon">✦</div><h4>Grow with us</h4><p>Clear career paths from trainee to store head, designer to creative lead.</p></article>
+      <article class="card"><div class="icon">❖</div><h4>Rewarding perks</h4><p>Competitive pay, performance incentives, staff jewellery discounts and festival bonuses.</p></article>
+      <article class="card"><div class="icon">♡</div><h4>People first</h4><p>Health insurance, paid leave and a respectful, inclusive workplace.</p></article>
+    </div>
+  </section>
+
+  <section class="section alt" id="openings">
+    <div class="section-head">
+      <p class="eyebrow">Open Roles</p>
+      <h3>Find your <em>place</em></h3>
+    </div>
+    <div class="filters">
+      <input type="search" id="search" placeholder="Search by role or keyword" aria-label="Search jobs">
+      <select id="fDept" aria-label="Department"><option value="">All departments</option></select>
+      <select id="fLoc" aria-label="Location"><option value="">All locations</option></select>
+      <select id="fType" aria-label="Job type"><option value="">All types</option></select>
+    </div>
+    <p class="count" id="count" aria-live="polite"></p>
+    <div class="jobs" id="jobs"></div>
+    <div class="empty" id="empty" hidden>
+      <p>No roles match your search.</p>
+      <button class="btn btn-outline dark" id="reset">Clear filters</button>
+    </div>
+  </section>
+
+  <section class="section" id="life">
+    <div class="section-head">
+      <p class="eyebrow">Life at Nishka</p>
+      <h3>Our <em>culture</em></h3>
+    </div>
+    <div class="values">
+      <div><h4>Elegance</h4><p>In our designs, our service and the way we treat each other.</p></div>
+      <div><h4>Integrity</h4><p>Hallmarked purity and honest conversations, every time.</p></div>
+      <div><h4>Craftsmanship</h4><p>Attention to the smallest detail, from sketch to showcase.</p></div>
+      <div><h4>Warmth</h4><p>We celebrate our customers' moments and our team's milestones.</p></div>
+    </div>
+  </section>
+
+  <section class="section alt" id="process">
+    <div class="section-head">
+      <p class="eyebrow">Hiring Process</p>
+      <h3>How it <em>works</em></h3>
+    </div>
+    <ol class="steps">
+      <li><span>1</span><h4>Register</h4><p>Create your account and get your Candidate ID.</p></li>
+      <li><span>2</span><h4>Complete profile</h4><p>Fill in your basic details once.</p></li>
+      <li><span>3</span><h4>Apply</h4><p>Apply to any open role in one click.</p></li>
+      <li><span>4</span><h4>Interview &amp; offer</h4><p>Our HR team contacts shortlisted candidates.</p></li>
+    </ol>
+  </section>
+
+  <section class="section" id="faq">
+    <div class="section-head">
+      <p class="eyebrow">FAQ</p>
+      <h3>Good to <em>know</em></h3>
+    </div>
+    <div class="faq">
+      <details><summary>Do I need jewellery experience?</summary><p>Not for every role. We hire freshers for trainee and sales positions and train them in-house.</p></details>
+      <details><summary>How do I log in after registering?</summary><p>Use your email or the Candidate ID shown after registration, along with the password you chose.</p></details>
+      <details><summary>Can I apply to more than one role?</summary><p>Yes. Your profile is saved, so you can apply to as many roles as you like.</p></details>
+      <details><summary>How long does hiring take?</summary><p>Usually two to three weeks from application to offer.</p></details>
+    </div>
+  </section>
+
+  <section class="cta">
+    <h3>Ready to join us?</h3>
+    <p>Create your candidate account in under a minute.</p>
+    <a href="#" class="btn btn-outline" data-auth="register">Register Now</a>
+  </section>
+</main>
+
+<footer class="footer">
+  <div class="logo light"><img src="logo.png" alt="Nishka Momentous Jewellery"></div>
+  <p>Nishka Jewellery is an equal opportunity employer.</p>
+  <p class="muted" id="hrMail"></p>
+  <p class="muted">&copy; <span id="year"></span> Nishka Jewellery. All rights reserved. · <a href="admin.html">Staff login</a></p>
+</footer>
+
+<button class="to-top" id="toTop" aria-label="Back to top">↑</button>
+
+<!-- Job detail modal -->
+<div class="modal" id="jobModal" role="dialog" aria-modal="true" aria-labelledby="mTitle" hidden>
+  <div class="modal-box">
+    <button class="close" data-close aria-label="Close">×</button>
+    <div id="mDetail"></div>
+    <button class="btn btn-solid" id="applyBtn" style="margin-top:24px">Apply Now</button>
+    <p class="muted" id="applyNote" style="margin-top:10px;text-align:center"></p>
+  </div>
+</div>
+
+<!-- Login / Register modal -->
+<div class="modal" id="authModal" role="dialog" aria-modal="true" aria-label="Candidate login" hidden>
+  <div class="modal-box small">
+    <button class="close" data-close aria-label="Close">×</button>
+    <div id="authBody">
+      <div class="tabs">
+        <button type="button" data-tab="login" class="active">Login</button>
+        <button type="button" data-tab="register">Register</button>
+      </div>
+
+      <form class="authform" id="loginForm" novalidate>
+        <label>Email or Candidate ID<input name="id" required autocomplete="username"></label>
+        <label>Password<input name="password" type="password" required autocomplete="current-password"></label>
+        <p class="error" role="alert"></p>
+        <button class="btn btn-solid" type="submit">Login</button>
+      </form>
+
+      <form class="authform" id="regForm" novalidate hidden>
+        <label>Full name<input name="name" required autocomplete="name"></label>
+        <label>Email<input name="email" type="email" required autocomplete="email"></label>
+        <label>Mobile number<input name="phone" type="tel" required pattern="[0-9+\-\s]{8,15}" autocomplete="tel"></label>
+        <div class="row">
+          <label>Password<input name="password" type="password" required minlength="8" autocomplete="new-password"></label>
+          <label>Confirm password<input name="confirm" type="password" required autocomplete="new-password"></label>
+        </div>
+        <label class="check"><input type="checkbox" name="consent" required> I agree to Nishka storing my details for recruitment purposes.</label>
+        <p class="error" role="alert"></p>
+        <button class="btn btn-solid" type="submit">Create Account</button>
+      </form>
+    </div>
+
+    <div class="creds" id="creds" hidden>
+      <div class="tick">✓</div>
+      <h4>Welcome, <span id="cName"></span>!</h4>
+      <p class="muted">Your account is ready. Save these login credentials.</p>
+      <dl>
+        <dt>Candidate ID</dt><dd id="cId"></dd>
+        <dt>Email</dt><dd id="cEmail"></dd>
+        <dt>Password</dt><dd>The password you just chose</dd>
+      </dl>
+      <button class="btn btn-solid" id="cGo">Continue to My Dashboard</button>
+      <button class="btn btn-outline dark" id="cCopy" style="margin-top:10px;width:100%">Copy Candidate ID</button>
+    </div>
+  </div>
+</div>
+
+<script src="api.js"></script>
+<script src="script.js"></script>
+</body>
+</html>

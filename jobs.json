@@ -1,0 +1,160 @@
+[
+  {
+    "id": "store-manager-1",
+    "title": "Store Manager",
+    "dept": "Retail",
+    "location": "Mumbai",
+    "type": "Full-time",
+    "exp": "5-8 years",
+    "posted": "2025-01-10",
+    "summary": "Lead a flagship showroom, own sales targets and deliver a graceful customer experience.",
+    "responsibilities": [
+      "Manage daily store operations and a team of 10+",
+      "Achieve monthly sales and footfall conversion targets",
+      "Maintain inventory, security and hallmarking compliance",
+      "Coach and develop sales associates"
+    ],
+    "requirements": [
+      "5+ years in jewellery or luxury retail",
+      "Strong leadership and communication",
+      "Knowledge of gold, diamond and gemstone products"
+    ]
+  },
+  {
+    "id": "sales-exec-1",
+    "title": "Jewellery Sales Executive",
+    "dept": "Retail",
+    "location": "Pune",
+    "type": "Full-time",
+    "exp": "0-3 years",
+    "posted": "2025-01-14",
+    "summary": "Guide customers to pieces they will treasure and build lasting relationships.",
+    "responsibilities": [
+      "Greet and advise customers on designs and purity",
+      "Handle billing and after-sales follow-up",
+      "Keep displays tidy and stock accurate"
+    ],
+    "requirements": [
+      "Good communication in English and Hindi or Marathi",
+      "Customer-first attitude",
+      "Freshers welcome, training provided"
+    ]
+  },
+  {
+    "id": "designer-1",
+    "title": "Jewellery Designer",
+    "dept": "Design Studio",
+    "location": "Mumbai",
+    "type": "Full-time",
+    "exp": "2-5 years",
+    "posted": "2025-01-08",
+    "summary": "Create contemporary collections that balance tradition with modern elegance.",
+    "responsibilities": [
+      "Develop sketches and CAD designs for new collections",
+      "Work with karigars and production on prototypes",
+      "Track trends and customer feedback"
+    ],
+    "requirements": [
+      "Diploma or degree in jewellery design",
+      "Proficiency in Rhino or MatrixGold",
+      "Strong portfolio"
+    ]
+  },
+  {
+    "id": "goldsmith-1",
+    "title": "Master Goldsmith (Karigar)",
+    "dept": "Production",
+    "location": "Surat",
+    "type": "Full-time",
+    "exp": "6+ years",
+    "posted": "2025-01-05",
+    "summary": "Handcraft fine gold and diamond jewellery to the highest standard.",
+    "responsibilities": [
+      "Fabricate, set and finish jewellery from designs",
+      "Ensure quality and minimal wastage",
+      "Mentor junior artisans"
+    ],
+    "requirements": [
+      "Hands-on experience in gold jewellery making",
+      "Stone setting skills preferred",
+      "Eye for detail"
+    ]
+  },
+  {
+    "id": "digital-1",
+    "title": "Digital Marketing Executive",
+    "dept": "Marketing",
+    "location": "Mumbai",
+    "type": "Full-time",
+    "exp": "2-4 years",
+    "posted": "2025-01-12",
+    "summary": "Grow Nishka's online presence across social, search and e-commerce.",
+    "responsibilities": [
+      "Plan and run paid and organic campaigns",
+      "Manage social content calendar",
+      "Report on traffic, leads and conversions"
+    ],
+    "requirements": [
+      "Experience with Meta Ads and Google Ads",
+      "Good copywriting",
+      "Analytical mindset"
+    ]
+  },
+  {
+    "id": "ecom-1",
+    "title": "E-commerce Operations Associate",
+    "dept": "Operations",
+    "location": "Remote",
+    "type": "Part-time",
+    "exp": "1-3 years",
+    "posted": "2025-01-16",
+    "summary": "Keep online orders, catalogue and deliveries running smoothly.",
+    "responsibilities": [
+      "Process and track online orders",
+      "Update product listings and pricing",
+      "Coordinate with logistics partners"
+    ],
+    "requirements": [
+      "Experience with Shopify or similar",
+      "Organised and detail-oriented"
+    ]
+  },
+  {
+    "id": "accounts-1",
+    "title": "Accounts Executive",
+    "dept": "Finance",
+    "location": "Mumbai",
+    "type": "Full-time",
+    "exp": "2-4 years",
+    "posted": "2025-01-09",
+    "summary": "Support day-to-day accounting, GST filings and reconciliations.",
+    "responsibilities": [
+      "Maintain books in Tally",
+      "Handle GST and TDS compliance",
+      "Reconcile bank and vendor accounts"
+    ],
+    "requirements": [
+      "B.Com or equivalent",
+      "Tally and Excel proficiency"
+    ]
+  },
+  {
+    "id": "intern-1",
+    "title": "Gemology Intern",
+    "dept": "Production",
+    "location": "Mumbai",
+    "type": "Internship",
+    "exp": "Student",
+    "posted": "2025-01-18",
+    "summary": "Learn diamond and gemstone grading alongside our in-house experts.",
+    "responsibilities": [
+      "Assist with grading and certification",
+      "Document and catalogue stones",
+      "Shadow quality control checks"
+    ],
+    "requirements": [
+      "Pursuing or completed gemology course",
+      "Curiosity and patience"
+    ]
+  }
+]

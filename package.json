@@ -1,0 +1,20 @@
+{
+  "name": "nishka-careers",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Nishka Jewellery careers portal with candidate and admin login",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=20.12"
+  },
+  "dependencies": {
+    "bcryptjs": "^3.0.3",
+    "express": "^5.3.0",
+    "mongodb": "^7.10.0",
+    "multer": "^2.5.0",
+    "mysql2": "^3.27.0"
+  }
+}
