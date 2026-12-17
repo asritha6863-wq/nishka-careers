@@ -348,8 +348,10 @@ app.use((err, req, res, next) => { // eslint-disable-line no-unused-vars
 
 /* ----- admin account bootstrap ----- */
 async function ensureAdmin() {
-  const email = (process.env.ADMIN_EMAIL || 'admin@nishka.local').trim().toLowerCase();
-  const envPw = process.env.ADMIN_PASSWORD;
+  // Ignore stray spaces or quotes that often sneak in when pasting into hosting dashboards.
+  const clean = (v) => String(v || '').trim().replace(/^(['"])(.*)\1$/, '$2').trim();
+  const email = (clean(process.env.ADMIN_EMAIL) || 'admin@nishka.local').toLowerCase();
+  const envPw = clean(process.env.ADMIN_PASSWORD) || undefined;
   const admin = await store.getAdmin();
   if (!admin) {
     if (PROD && !envPw) throw new Error('Set ADMIN_EMAIL and ADMIN_PASSWORD environment variables before starting in production.');
@@ -362,6 +364,7 @@ async function ensureAdmin() {
     await store.saveUser(admin);
     console.log('  Admin login updated from environment settings');
   }
+  console.log(`  Admin login email: ${email} (password ${envPw ? 'from ADMIN_PASSWORD setting' : 'unchanged'})`);
 }
 
 (async () => {
