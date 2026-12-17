@@ -165,6 +165,16 @@
         <label>Password<input name="password" type="password" required autocomplete="current-password"></label>
         <p class="error" role="alert"></p>
         <button class="btn btn-solid" type="submit">Login</button>
+        <p class="forgot"><a href="#" id="forgotLink">Forgot password?</a></p>
+      </form>
+
+      <form class="authform" id="forgotForm" novalidate hidden>
+        <p class="muted" style="margin-bottom:14px">Enter the email you registered with. We'll send you a link to set a new password.</p>
+        <label>Email<input name="email" type="email" required autocomplete="email"></label>
+        <p class="error" role="alert"></p>
+        <p class="ok-msg" role="status" hidden></p>
+        <button class="btn btn-solid" type="submit">Send reset link</button>
+        <p class="forgot"><a href="#" data-auth="login">Back to login</a></p>
       </form>
 
       <form class="authform" id="regForm" novalidate hidden>

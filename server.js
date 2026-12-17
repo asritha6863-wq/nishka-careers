@@ -5,6 +5,7 @@ const crypto = require('crypto');
 const express = require('express');
 const multer = require('multer');
 const bcrypt = require('bcryptjs');
+const nodemailer = require('nodemailer');
 const createStore = require('./store');
 
 try { process.loadEnvFile(path.join(__dirname, '.env')); } catch (_) { /* .env is optional */ }
@@ -39,18 +40,28 @@ const bad = (msg) => new HttpError(400, msg);
 const newest = (a, b) => String(b.createdAt || b.at).localeCompare(String(a.createdAt || a.at));
 const DUMMY_HASH = bcrypt.hashSync('dummy-password-for-timing', 10);
 
+// A profile counts as complete when every required field is filled and a resume is uploaded.
 function completeness(u) {
   const p = u.profile || {};
-  const done = REQUIRED.filter((f) => String(p[f] ?? '').trim()).length;
-  return { pct: Math.round((done / REQUIRED.length) * 100), complete: done === REQUIRED.length };
+  const done = REQUIRED.filter((f) => String(p[f] ?? '').trim()).length + (u.resume ? 1 : 0);
+  const total = REQUIRED.length + 1;
+  return { pct: Math.round((done / total) * 100), complete: done === total };
 }
+// Once complete, a profile is locked. Admin can unlock it (locked === false) for one more edit.
+const isLocked = (u) => u.role === 'candidate' && completeness(u).complete && u.locked !== false;
 function publicUser(u) {
   return {
     id: u.id, role: u.role, name: u.name, email: u.email, createdAt: u.createdAt,
     profile: u.profile || {},
     resume: u.resume ? { name: u.resume.originalName, uploadedAt: u.resume.uploadedAt } : null,
-    completeness: u.role === 'candidate' ? completeness(u) : undefined
+    completeness: u.role === 'candidate' ? completeness(u) : undefined,
+    locked: u.role === 'candidate' ? isLocked(u) : undefined
   };
+}
+// Hide internal file names from candidates.
+function publicApp(a) {
+  const s = a.snapshot || {};
+  return { ...a, snapshot: { ...s, resume: s.resume ? { name: s.resume.originalName } : null } };
 }
 async function findCandidate(id) {
   const u = await store.getUserById(id);
@@ -105,14 +116,41 @@ const upload = multer({
   fileFilter: (req, file, cb) => (RESUME_EXT[path.extname(file.originalname).toLowerCase()]
     ? cb(null, true) : cb(bad('Resume must be a PDF, DOC or DOCX file.')))
 });
-async function sendResume(res, u) {
-  if (!u.resume) throw new HttpError(404, 'No resume uploaded.');
-  const buf = await store.getResume(u.resume.file);
+async function sendResume(res, u, resume = u.resume) {
+  if (!resume) throw new HttpError(404, 'No resume uploaded.');
+  const buf = await store.getResume(resume.file);
   if (!buf) throw new HttpError(404, 'Resume file is missing.');
-  const ext = path.extname(u.resume.originalName).toLowerCase();
-  res.attachment(`${u.id} - ${u.resume.originalName.replace(/[^\w.\- ]/g, '_')}`);
+  const ext = path.extname(resume.originalName).toLowerCase();
+  res.attachment(`${u.id} - ${resume.originalName.replace(/[^\w.\- ]/g, '_')}`);
   res.type(RESUME_EXT[ext] || 'application/octet-stream');
   res.send(buf);
+}
+
+/* ---------------- email (for password reset) ---------------- */
+// Brevo's HTTPS API works on hosts that block SMTP ports (Render's free plan does). SMTP is used otherwise.
+const APP_URL = (process.env.APP_URL || process.env.RENDER_EXTERNAL_URL || `http://localhost:${PORT}`).replace(/\/+$/, '');
+const MAIL_FROM = (process.env.MAIL_FROM || process.env.SMTP_USER || '').trim();
+const MAIL_NAME = process.env.MAIL_FROM_NAME || 'Nishka Careers';
+const smtp = process.env.SMTP_HOST ? nodemailer.createTransport({
+  host: process.env.SMTP_HOST,
+  port: Number(process.env.SMTP_PORT) || 587,
+  secure: Number(process.env.SMTP_PORT) === 465,
+  auth: { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS }
+}) : null;
+const mailEnabled = Boolean(MAIL_FROM && (process.env.BREVO_API_KEY || smtp));
+
+async function sendMail(to, subject, text, html) {
+  if (process.env.BREVO_API_KEY) {
+    const r = await fetch('https://api.brevo.com/v3/smtp/email', {
+      method: 'POST',
+      headers: { 'api-key': process.env.BREVO_API_KEY, 'content-type': 'application/json', accept: 'application/json' },
+      body: JSON.stringify({ sender: { name: MAIL_NAME, email: MAIL_FROM }, to: [{ email: to }], subject, textContent: text, htmlContent: html })
+    });
+    if (!r.ok) throw new Error(`Brevo ${r.status}: ${(await r.text()).slice(0, 200)}`);
+    return;
+  }
+  if (smtp) { await smtp.sendMail({ from: `"${MAIL_NAME}" <${MAIL_FROM}>`, to, subject, text, html }); return; }
+  throw new Error('Email is not configured');
 }
 
 /* ---------------- app ---------------- */
@@ -135,7 +173,51 @@ app.use(express.static(path.join(__dirname, 'public'), { extensions: ['html'] })
 
 /* ----- public ----- */
 app.get('/api/jobs', (req, res) => res.json(readJobs()));
-app.get('/api/config', (req, res) => res.json({ hrEmail: process.env.HR_EMAIL || 'careers@nishka.example' }));
+app.get('/api/config', (req, res) => res.json({ hrEmail: process.env.HR_EMAIL || 'careers@nishka.example', passwordResetByEmail: mailEnabled }));
+
+/* ----- forgot / reset password (candidates) ----- */
+const RESET_MS = 30 * 60 * 1000;
+const RESET_REPLY = 'If an account exists for this email, we have sent a password reset link. Please check your inbox and spam folder.';
+app.post('/api/forgot-password', async (req, res) => {
+  rateLimit(`${req.ip}|forgot`)(); // counts every request: max 10 per 15 minutes
+  const email = str((req.body || {}).email, 150).toLowerCase();
+  if (!EMAIL_RE.test(email)) throw bad('Please enter a valid email address.');
+  const u = await store.getUserByEmail(email);
+  if (u && u.role === 'candidate') {
+    const token = crypto.randomBytes(32).toString('hex');
+    await store.addReset({ hash: sha(token), userId: u.id, exp: Date.now() + RESET_MS });
+    const link = `${APP_URL}/reset.html?token=${token}`;
+    if (!mailEnabled) {
+      if (PROD) console.error('Password reset requested but email is not configured (set BREVO_API_KEY or SMTP_* and MAIL_FROM).');
+      else console.log(`  [dev] Password reset link for ${email}: ${link}`);
+    } else {
+      const first = u.name.split(' ')[0];
+      sendMail(email, 'Reset your Nishka Careers password',
+        `Hi ${first},\n\nUse this link to set a new password. It expires in 30 minutes:\n${link}\n\nIf you did not ask for this, you can ignore this email.\n\nNishka Careers`,
+        `<p>Hi ${first.replace(/[<>&"]/g, '')},</p><p>Use the button below to set a new password. The link expires in 30 minutes.</p>
+         <p><a href="${link}" style="background:#c0405f;color:#fff;padding:12px 22px;text-decoration:none;display:inline-block">Reset password</a></p>
+         <p style="color:#777;font-size:13px">If you did not ask for this, you can ignore this email.</p><p>Nishka Careers</p>`)
+        .catch((e) => console.error('Password reset email failed:', e.message));
+    }
+  }
+  res.json({ ok: true, message: RESET_REPLY });
+});
+app.post('/api/reset-password', async (req, res) => {
+  const b = req.body || {};
+  const token = str(b.token, 100), password = typeof b.password === 'string' ? b.password : '';
+  const expired = bad('This reset link is invalid or has expired. Please request a new one.');
+  if (!/^[a-f0-9]{64}$/.test(token)) throw expired;
+  if (password.length < 8 || password.length > 128) throw bad('Password must be at least 8 characters.');
+  const r = await store.getReset(sha(token));
+  const u = r && await store.getUserById(r.userId);
+  if (!u || u.role !== 'candidate') throw expired;
+  u.hash = await bcrypt.hash(password, 12);
+  u.updatedAt = now();
+  await store.saveUser(u);
+  await store.deleteResets(u.id);
+  await store.deleteSessionsForUser(u.id); // sign out everywhere
+  res.json({ ok: true });
+});
 
 app.post('/api/register', async (req, res) => {
   const b = req.body || {};
@@ -209,8 +291,10 @@ function cleanProfile(b) {
 }
 
 app.put('/api/me/profile', candidateOnly, upload.single('resume'), async (req, res) => {
-  const { name, profile } = cleanProfile(req.body || {});
   const u = req.user;
+  if (isLocked(u)) throw new HttpError(403, 'Your profile has been submitted and can no longer be edited. Please contact HR if something needs to change.');
+  const { name, profile } = cleanProfile(req.body || {});
+  if (!req.file && !u.resume) throw bad('Please upload your resume.');
   u.name = name;
   u.profile = profile;
   if (req.file) {
@@ -218,15 +302,31 @@ app.put('/api/me/profile', candidateOnly, upload.single('resume'), async (req, r
     const file = crypto.randomUUID() + path.extname(req.file.originalname).toLowerCase();
     await store.putResume(file, req.file.buffer);
     u.resume = { file, originalName: req.file.originalname.slice(0, 150), size: req.file.size, uploadedAt: now() };
-    if (old) await store.deleteResume(old);
+    // Keep the old file if an application still points to it.
+    const used = old && (await store.listAppsByUser(u.id)).some((a) => a.snapshot?.resume?.file === old);
+    if (old && !used) await store.deleteResume(old);
   }
+  delete u.locked; // complete profiles lock again after saving
   u.updatedAt = now();
   await store.saveUser(u);
   res.json(publicUser(u));
 });
 
 app.get('/api/me/applications', candidateOnly, async (req, res) => {
-  res.json((await store.listAppsByUser(req.user.id)).sort(newest));
+  res.json((await store.listAppsByUser(req.user.id)).sort(newest).map(publicApp));
+});
+app.get('/api/me/applications/:id', candidateOnly, async (req, res) => {
+  const a = await store.getApp(req.params.id);
+  if (!a || a.userId !== req.user.id) throw new HttpError(404, 'Application not found.');
+  const p = req.user.profile || {};
+  // Older applications have no snapshot; fall back to the current profile.
+  const snapshot = a.snapshot || { expectedSalary: p.expectedSalary, experience: p.experience, notice: p.notice, resume: req.user.resume || null };
+  res.json({ ...publicApp({ ...a, snapshot }), job: readJobs().find((j) => j.id === a.jobId) || null, canWithdraw: !CLOSED.includes(a.status) });
+});
+app.get('/api/me/applications/:id/resume', candidateOnly, async (req, res) => {
+  const a = await store.getApp(req.params.id);
+  if (!a || a.userId !== req.user.id) throw new HttpError(404, 'Application not found.');
+  await sendResume(res, req.user, a.snapshot?.resume || req.user.resume);
 });
 app.post('/api/me/applications', candidateOnly, async (req, res) => {
   const jobId = str((req.body || {}).jobId, 60);
@@ -236,9 +336,16 @@ app.post('/api/me/applications', candidateOnly, async (req, res) => {
   const mine = await store.listAppsByUser(req.user.id);
   if (mine.some((a) => a.jobId === jobId && a.status !== 'Withdrawn')) throw new HttpError(409, 'You have already applied for this role.');
   const t = now();
-  const a = { id: crypto.randomUUID(), userId: req.user.id, jobId, title: job.title, dept: job.dept, location: job.location, at: t, status: 'Submitted', history: [{ status: 'Submitted', at: t }] };
+  const p = req.user.profile || {};
+  const r = req.user.resume;
+  const a = {
+    id: crypto.randomUUID(), userId: req.user.id, jobId, title: job.title, dept: job.dept, location: job.location, at: t, status: 'Submitted',
+    history: [{ status: 'Submitted', at: t }],
+    // What the candidate submitted with this application
+    snapshot: { expectedSalary: p.expectedSalary, experience: p.experience, notice: p.notice, resume: r ? { file: r.file, originalName: r.originalName } : null }
+  };
   await store.insertApp(a);
-  res.status(201).json(a);
+  res.status(201).json(publicApp(a));
 });
 app.post('/api/me/applications/:id/withdraw', candidateOnly, async (req, res) => {
   const a = await store.getApp(req.params.id);
@@ -248,7 +355,7 @@ app.post('/api/me/applications/:id/withdraw', candidateOnly, async (req, res) =>
   a.withdrawnAt = now();
   a.history.push({ status: 'Withdrawn', at: a.withdrawnAt, by: 'candidate' });
   await store.saveApp(a);
-  res.json(a);
+  res.json(publicApp(a));
 });
 
 /* ----- admin ----- */
@@ -293,6 +400,12 @@ app.get('/api/admin/candidates/:id', adminOnly, async (req, res) => {
   res.json({ ...publicUser(u), applications: (await store.listAppsByUser(u.id)).sort(newest) });
 });
 app.get('/api/admin/candidates/:id/resume', adminOnly, async (req, res) => sendResume(res, await findCandidate(req.params.id)));
+app.post('/api/admin/candidates/:id/unlock', adminOnly, async (req, res) => {
+  const u = await findCandidate(req.params.id);
+  u.locked = false;
+  await store.saveUser(u);
+  res.json(publicUser(u));
+});
 
 app.get('/api/admin/applications', adminOnly, async (req, res) => {
   const jobId = str(req.query.jobId, 60), status = str(req.query.status, 30);

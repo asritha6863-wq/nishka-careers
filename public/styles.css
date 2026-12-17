@@ -365,3 +365,18 @@ tr.withdrawn td{color:#999}
 .pw-wrap input{margin-top:0 !important;padding-right:46px !important}
 .pw-eye{position:absolute;top:0;right:0;height:100%;width:44px;display:grid;place-items:center;background:none;border:0;cursor:pointer;color:var(--muted)}
 .pw-eye:hover,.pw-eye:focus-visible{color:var(--brand)}
+
+/* Forgot password, locked profile, application summary */
+.forgot{text-align:center;margin-top:14px;font-size:14px}
+.forgot a{color:var(--brand);text-decoration:underline}
+.ok-msg{background:#e9f6ee;border-left:4px solid #2e9d5b;padding:10px 14px;font-size:14px;margin-bottom:12px}
+.lock-note{background:#e9f6ee;border-left:4px solid #2e9d5b;padding:12px 16px;margin:16px 0;font-size:15px}
+.lock-note a{color:var(--brand);text-decoration:underline}
+.table.clickable tbody tr{cursor:pointer;transition:background .15s}
+.table.clickable tbody tr:hover,.table.clickable tbody tr:focus{background:#faf6f3;outline:none}
+.sub.small{font-size:18px;margin-top:12px}
+#appBody ul{margin:4px 0 0 20px;color:#555;font-size:15px}
+.timeline{list-style:none;margin-top:6px}
+.timeline li{padding:8px 0 8px 18px;border-left:2px solid #eadfd8;position:relative}
+.timeline li::before{content:"";position:absolute;left:-6px;top:15px;width:10px;height:10px;border-radius:50%;background:var(--brand)}
+.login-box .tick{margin-bottom:10px}

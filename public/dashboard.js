@@ -4,11 +4,11 @@
   const FIELDS = ["phone", "dob", "gender", "city", "qualification", "experience", "company", "expectedSalary", "notice", "link", "skills", "about"];
   const CLOSED = ["Withdrawn", "Hired", "Rejected"];
 
-  let user, JOBS = [], apps = [];
+  let user, JOBS = [], apps = [], cfg = { hrEmail: "" };
   try {
     user = await API.me();
     if (!user) { location.replace("index.html"); return; }
-    [JOBS, apps] = await Promise.all([API.get("/api/jobs"), API.get("/api/me/applications")]);
+    [JOBS, apps, cfg] = await Promise.all([API.get("/api/jobs"), API.get("/api/me/applications"), API.get("/api/config")]);
   } catch (ex) {
     $(".panel").innerHTML = `<p class="toast bad">${esc(ex.message)}</p>`;
     return;
@@ -27,16 +27,37 @@
     $("#who").textContent = user.id;
     $("#avatar").textContent = user.name.trim().charAt(0).toUpperCase();
     $("#sName").textContent = user.name; $("#sId").textContent = user.id;
-    $("#bar").style.width = pct + "%"; $("#pctText").textContent = "Profile " + pct + "% complete";
+    $("#bar").style.width = pct + "%";
+    $("#pctText").textContent = user.locked ? "Profile submitted" : "Profile " + pct + "% complete";
   }
 
-  function loadForm() {
+  // Profile: editable form until submitted, then a read-only summary
+  function renderProfile() {
+    const locked = user.locked;
+    $("#profileView").hidden = !locked;
+    form.hidden = locked;
+    $("#profileIntro").hidden = locked;
+    if (locked) {
+      const p = user.profile || {};
+      const row = (k, v) => `<div><dt>${k}</dt><dd>${v || "—"}</dd></div>`;
+      $("#profileDl").innerHTML =
+        row("Full name", esc(user.name)) + row("Email", esc(user.email)) + row("Mobile number", esc(p.phone)) +
+        row("Date of birth", esc(p.dob)) + row("Gender", esc(p.gender)) + row("Current city", esc(p.city)) +
+        row("Qualification", esc(p.qualification)) + row("Experience", esc(p.experience)) + row("Current company", esc(p.company)) +
+        row("Expected salary", p.expectedSalary ? API.aed(p.expectedSalary) + " / month" : "") + row("Notice period", esc(p.notice)) +
+        row("Link", p.link ? `<a href="${esc(p.link)}" target="_blank" rel="noopener noreferrer">${esc(p.link)}</a>` : "") +
+        row("Key skills", esc(p.skills)) + row("About", esc(p.about)) +
+        row("Resume", user.resume ? `<a href="/api/me/resume">${esc(user.resume.name)}</a>` : "");
+      const hr = $("#hrLink"); hr.textContent = cfg.hrEmail; hr.href = "mailto:" + cfg.hrEmail;
+      return;
+    }
     form.name.value = user.name; form.email.value = user.email;
     FIELDS.forEach((f) => { if (form[f]) form[f].value = user.profile[f] || ""; });
     form.resume.value = "";
+    form.resume.required = !user.resume;
     $("#resumeName").innerHTML = user.resume
-      ? `Current resume: <a href="/api/me/resume">${esc(user.resume.name)}</a> (uploaded ${API.date(user.resume.uploadedAt)})`
-      : "No resume uploaded yet.";
+      ? `Current resume: <a href="/api/me/resume">${esc(user.resume.name)}</a> (uploaded ${API.date(user.resume.uploadedAt)}). Choose a file only to replace it.`
+      : "Please upload your resume.";
   }
 
   // Tabs
@@ -48,7 +69,7 @@
   }
   $("#tabnav").addEventListener("click", (e) => { if (e.target.dataset.tab) showTab(e.target.dataset.tab); });
 
-  // Profile save
+  // Profile submit
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
     const err = $("#pErr"); err.textContent = "";
@@ -61,20 +82,21 @@
       if (!err.textContent) err.textContent = "Please complete the highlighted fields.";
       bad[0].focus(); return;
     }
+    if (!confirm("Submit your profile? After submitting you won't be able to edit it. Please check all details first.")) return;
     const fd = new FormData(form);
     if (!file) fd.delete("resume");
     const btn = form.querySelector("button[type=submit]");
     btn.disabled = true; btn.textContent = "Saving...";
     try {
       user = await API.put("/api/me/profile", fd);
-      refreshSide(); loadForm();
+      refreshSide(); renderProfile();
       const pending = sessionStorage.getItem("nk_pending");
       if (pending && user.completeness.complete) await applyTo(pending);
-      else toast("Profile saved.");
+      else toast("Profile submitted.");
     } catch (ex) {
       err.textContent = ex.message;
     } finally {
-      btn.disabled = false; btn.textContent = "Save Profile";
+      btn.disabled = false; btn.textContent = "Submit Profile";
     }
   });
 
@@ -107,7 +129,7 @@
     if (!user.completeness.complete) {
       sessionStorage.setItem("nk_pending", id);
       showTab("profile");
-      toast(`Please complete your profile first. We will submit your application for "${job.title}" right after you save.`, true);
+      toast(`Please complete your profile and upload your resume first. We will submit your application for "${job.title}" right after you save.`, true);
       return;
     }
     try {
@@ -118,34 +140,86 @@
     showTab("apps");
   }
 
-  // Applications
+  // Applications list (click a row to see its summary)
   function renderApps() {
     $("#aList").innerHTML = apps.length ? `
-      <table class="table"><thead><tr><th>Role</th><th>Location</th><th>Applied on</th><th>Status</th><th>Action</th></tr></thead><tbody>
+      <p class="muted">Click an application to see its details.</p>
+      <table class="table clickable"><thead><tr><th>Role</th><th>Location</th><th>Applied on</th><th>Status</th><th>Action</th></tr></thead><tbody>
       ${apps.map((a) => {
         const withdrawn = a.status === "Withdrawn";
-        return `<tr class="${withdrawn ? "withdrawn" : ""}"><td data-label="Role">${esc(a.title)}</td><td data-label="Location">${esc(a.location)}</td><td data-label="Applied on">${API.date(a.at)}</td><td data-label="Status"><span class="${API.statusClass(a.status)}">${esc(a.status)}</span></td><td data-label="Action">${!CLOSED.includes(a.status)
-          ? `<button class="btn-link" data-withdraw="${esc(a.id)}" data-title="${esc(a.title)}">Withdraw</button>`
-          : withdrawn ? `<span class="muted">${API.date(a.withdrawnAt)}</span>` : "—"}</td></tr>`;
+        return `<tr class="${withdrawn ? "withdrawn" : ""}" data-app="${esc(a.id)}" tabindex="0">
+          <td data-label="Role"><strong>${esc(a.title)}</strong></td>
+          <td data-label="Location">${esc(a.location)}</td>
+          <td data-label="Applied on">${API.date(a.at)}</td>
+          <td data-label="Status"><span class="${API.statusClass(a.status)}">${esc(a.status)}</span></td>
+          <td data-label="Action"><button class="btn-link" data-view="${esc(a.id)}">View</button>${!CLOSED.includes(a.status)
+            ? ` · <button class="btn-link" data-withdraw="${esc(a.id)}" data-title="${esc(a.title)}">Withdraw</button>` : ""}</td></tr>`;
       }).join("")}
       </tbody></table>` : '<p class="muted">You have not applied to any roles yet.</p>';
   }
-  $("#aList").addEventListener("click", async (e) => {
-    const b = e.target.closest("[data-withdraw]"); if (!b) return;
-    if (!confirm(`Withdraw your application for "${b.dataset.title}"? You can apply again later if the role is still open.`)) return;
-    b.disabled = true;
-    try { await API.post(`/api/me/applications/${encodeURIComponent(b.dataset.withdraw)}/withdraw`); toast("Application for " + b.dataset.title + " withdrawn."); }
+
+  async function withdraw(id, title) {
+    if (!confirm(`Withdraw your application for "${title}"? You can apply again later if the role is still open.`)) return false;
+    try { await API.post(`/api/me/applications/${encodeURIComponent(id)}/withdraw`); toast("Application for " + title + " withdrawn."); }
     catch (ex) { toast(ex.message, true); }
     apps = await API.get("/api/me/applications").catch(() => apps);
     renderApps();
+    return true;
+  }
+
+  $("#aList").addEventListener("click", (e) => {
+    const w = e.target.closest("[data-withdraw]");
+    if (w) { w.disabled = true; withdraw(w.dataset.withdraw, w.dataset.title).finally(() => (w.disabled = false)); return; }
+    const row = e.target.closest("[data-app]");
+    if (row) openApp(row.dataset.app);
   });
+  $("#aList").addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.dataset.app) openApp(e.target.dataset.app); });
+
+  // Application summary modal
+  const modal = $("#appModal");
+  let lastFocus = null;
+  const closeModal = () => { modal.hidden = true; document.body.style.overflow = ""; if (lastFocus) lastFocus.focus(); };
+  modal.addEventListener("click", (e) => { if (e.target === modal || e.target.closest("[data-close]")) closeModal(); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !modal.hidden) closeModal(); });
+
+  async function openApp(id) {
+    let a;
+    try { a = await API.get("/api/me/applications/" + encodeURIComponent(id)); } catch (ex) { toast(ex.message, true); return; }
+    const j = a.job || {}, s = a.snapshot || {};
+    const list = (arr) => (arr && arr.length ? `<ul>${arr.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : "");
+    $("#appBody").innerHTML = `
+      <p class="eyebrow">Application summary</p>
+      <h3 class="cand-name" id="appTitle">${esc(a.title)}</h3>
+      <div class="tags"><span class="tag">${esc(a.dept || j.dept || "")}</span><span class="tag">${esc(a.location)}</span>${j.type ? `<span class="tag">${esc(j.type)}</span>` : ""}${j.exp ? `<span class="tag">${esc(j.exp)}</span>` : ""}</div>
+      <dl class="details">
+        <div><dt>Status</dt><dd><span class="${API.statusClass(a.status)}">${esc(a.status)}</span></dd></div>
+        <div><dt>Applied on</dt><dd>${API.date(a.at)}</dd></div>
+        <div><dt>Expected salary</dt><dd>${s.expectedSalary ? API.aed(s.expectedSalary) + " / month" : "—"}</dd></div>
+        <div><dt>Experience</dt><dd>${esc(s.experience) || "—"}</dd></div>
+        <div><dt>Notice period</dt><dd>${esc(s.notice) || "—"}</dd></div>
+        <div><dt>Resume submitted</dt><dd>${s.resume ? `<a href="/api/me/applications/${encodeURIComponent(a.id)}/resume">${esc(s.resume.name)}</a>` : "—"}</dd></div>
+      </dl>
+      <h5 class="sub">Job description</h5>
+      ${a.job ? `<p class="about">${esc(j.summary)}</p>
+        ${j.responsibilities ? `<h5 class="sub small">Responsibilities</h5>${list(j.responsibilities)}` : ""}
+        ${j.requirements ? `<h5 class="sub small">Requirements</h5>${list(j.requirements)}` : ""}`
+        : '<p class="muted">This role is no longer listed.</p>'}
+      <h5 class="sub">Progress</h5>
+      <ol class="timeline">${(a.history || []).map((h) => `<li><span class="${API.statusClass(h.status)}">${esc(h.status)}</span> <span class="muted">${API.date(h.at)}</span></li>`).join("")}</ol>
+      ${a.canWithdraw ? `<button class="btn btn-outline dark" id="mWithdraw" style="margin-top:20px">Withdraw application</button>` : ""}`;
+    const mw = $("#mWithdraw");
+    if (mw) mw.addEventListener("click", async () => { if (await withdraw(a.id, a.title)) closeModal(); });
+    lastFocus = document.activeElement;
+    modal.hidden = false; document.body.style.overflow = "hidden";
+    modal.querySelector(".close").focus();
+  }
 
   $("#logout").addEventListener("click", async () => {
     await API.post("/api/logout").catch(() => {});
     location.href = "index.html";
   });
 
-  refreshSide(); loadForm();
+  refreshSide(); renderProfile();
   const pending = sessionStorage.getItem("nk_pending");
-  if (pending) applyTo(pending); else showTab("profile");
+  if (pending) applyTo(pending); else showTab(user.locked ? "jobs" : "profile");
 })();

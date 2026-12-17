@@ -40,6 +40,10 @@ function fileStore() {
     async addSession(s) { const t = Date.now(); db.sessions = db.sessions.filter((x) => x.exp > t); db.sessions.push(s); save(); },
     async getSession(hash) { return db.sessions.find((s) => s.hash === hash && s.exp > Date.now()) || null; },
     async deleteSession(hash) { db.sessions = db.sessions.filter((s) => s.hash !== hash); save(); },
+    async deleteSessionsForUser(userId) { db.sessions = db.sessions.filter((s) => s.userId !== userId); save(); },
+    async addReset(r) { const t = Date.now(); db.resets = (db.resets || []).filter((x) => x.exp > t && x.userId !== r.userId); db.resets.push(r); save(); },
+    async getReset(hash) { return (db.resets || []).find((x) => x.hash === hash && x.exp > Date.now()) || null; },
+    async deleteResets(userId) { db.resets = (db.resets || []).filter((x) => x.userId !== userId); save(); },
     async putResume(file, buffer) { fs.writeFileSync(resumePath(file), buffer); },
     async getResume(file) { const p = resumePath(file); return fs.existsSync(p) ? fs.readFileSync(p) : null; },
     async deleteResume(file) { fs.unlink(resumePath(file), () => {}); }
@@ -52,12 +56,13 @@ async function mongoStore(uri) {
   await client.connect();
   const db = client.db(process.env.MONGODB_DB || 'nishka');
   const users = db.collection('users'), apps = db.collection('apps'), sessions = db.collection('sessions');
-  const resumes = db.collection('resumes'), counters = db.collection('counters');
+  const resumes = db.collection('resumes'), counters = db.collection('counters'), resets = db.collection('password_resets');
   await Promise.all([
     users.createIndex({ email: 1 }, { unique: true }),
     users.createIndex({ role: 1 }),
     apps.createIndex({ userId: 1 }),
-    sessions.createIndex({ expireAt: 1 }, { expireAfterSeconds: 0 })
+    sessions.createIndex({ expireAt: 1 }, { expireAfterSeconds: 0 }),
+    resets.createIndex({ expireAt: 1 }, { expireAfterSeconds: 0 })
   ]);
   const clean = (d) => { if (!d) return null; const { _id, ...rest } = d; return rest; };
   const cleanAll = (arr) => arr.map(clean);
@@ -85,6 +90,10 @@ async function mongoStore(uri) {
     async addSession(s) { await sessions.insertOne({ _id: s.hash, ...s, expireAt: new Date(s.exp) }); },
     async getSession(hash) { const s = await sessions.findOne({ _id: hash }); return s && s.exp > Date.now() ? clean(s) : null; },
     async deleteSession(hash) { await sessions.deleteOne({ _id: hash }); },
+    async deleteSessionsForUser(userId) { await sessions.deleteMany({ userId }); },
+    async addReset(r) { await resets.deleteMany({ userId: r.userId }); await resets.insertOne({ _id: r.hash, ...r, expireAt: new Date(r.exp) }); },
+    async getReset(hash) { const r = await resets.findOne({ _id: hash }); return r && r.exp > Date.now() ? clean(r) : null; },
+    async deleteResets(userId) { await resets.deleteMany({ userId }); },
     async putResume(file, buffer) { await resumes.replaceOne({ _id: file }, { _id: file, data: new Binary(buffer) }, { upsert: true }); },
     async getResume(file) { const d = await resumes.findOne({ _id: file }); return d ? Buffer.from(d.data.buffer) : null; },
     async deleteResume(file) { await resumes.deleteOne({ _id: file }); }
@@ -136,6 +145,16 @@ async function mysqlStore() {
   ) CHARACTER SET utf8mb4`);
   await pool.query('CREATE TABLE IF NOT EXISTS resumes (file VARCHAR(80) PRIMARY KEY, data LONGBLOB NOT NULL)');
   await pool.query('CREATE TABLE IF NOT EXISTS counters (name VARCHAR(30) PRIMARY KEY, seq INT NOT NULL)');
+  await pool.query(`CREATE TABLE IF NOT EXISTS password_resets (
+    hash CHAR(64) PRIMARY KEY, user_id VARCHAR(24) NOT NULL, exp BIGINT NOT NULL, INDEX (user_id)
+  ) CHARACTER SET utf8mb4`);
+  // Add columns introduced after the first release (MySQL 8 has no ADD COLUMN IF NOT EXISTS).
+  async function addColumn(table, col, def) {
+    const [r] = await pool.query('SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?', [table, col]);
+    if (!r.length) await pool.query(`ALTER TABLE \`${table}\` ADD COLUMN \`${col}\` ${def}`);
+  }
+  await addColumn('users', 'extra', 'JSON NULL');
+  await addColumn('applications', 'snapshot', 'JSON NULL');
 
   const parse = (v) => (v == null ? null : typeof v === 'string' ? JSON.parse(v) : v);
   const toUser = (r) => {
@@ -144,6 +163,8 @@ async function mysqlStore() {
     if (r.updated_at) u.updatedAt = r.updated_at;
     if (r.profile) u.profile = parse(r.profile);
     if (r.resume) u.resume = parse(r.resume);
+    const extra = parse(r.extra);
+    if (extra && typeof extra.locked === 'boolean') u.locked = extra.locked;
     return u;
   };
   const toApp = (r) => {
@@ -151,12 +172,15 @@ async function mysqlStore() {
     const a = { id: r.id, userId: r.user_id, jobId: r.job_id, title: r.title, dept: r.dept, location: r.location, at: r.applied_at, status: r.status, history: parse(r.history) || [] };
     if (r.withdrawn_at) a.withdrawnAt = r.withdrawn_at;
     if (r.updated_at) a.updatedAt = r.updated_at;
+    const snap = parse(r.snapshot);
+    if (snap) a.snapshot = snap;
     return a;
   };
   const userVals = (u) => [u.id, u.role, u.name, u.email, u.hash, u.createdAt, u.updatedAt || null,
-    u.profile ? JSON.stringify(u.profile) : null, u.resume ? JSON.stringify(u.resume) : null];
+    u.profile ? JSON.stringify(u.profile) : null, u.resume ? JSON.stringify(u.resume) : null,
+    typeof u.locked === 'boolean' ? JSON.stringify({ locked: u.locked }) : null];
   const appVals = (a) => [a.id, a.userId, a.jobId, a.title, a.dept || null, a.location || null, a.at, a.status,
-    a.withdrawnAt || null, a.updatedAt || null, JSON.stringify(a.history || [])];
+    a.withdrawnAt || null, a.updatedAt || null, JSON.stringify(a.history || []), a.snapshot ? JSON.stringify(a.snapshot) : null];
   const one = async (sql, params) => { const [rows] = await pool.query(sql, params); return rows[0] || null; };
 
   return {
@@ -180,21 +204,21 @@ async function mysqlStore() {
     async listCandidates() { const [rows] = await pool.query("SELECT * FROM users WHERE role = 'candidate'"); return rows.map(toUser); },
     async insertUser(u) {
       try {
-        await pool.query('INSERT INTO users (id, role, name, email, hash, created_at, updated_at, profile, resume) VALUES (?,?,?,?,?,?,?,?,?)', userVals(u));
+        await pool.query('INSERT INTO users (id, role, name, email, hash, created_at, updated_at, profile, resume, extra) VALUES (?,?,?,?,?,?,?,?,?,?)', userVals(u));
       } catch (err) { if (err.code === 'ER_DUP_ENTRY') throw new DuplicateError(); throw err; }
     },
     async saveUser(u) {
-      await pool.query('UPDATE users SET role=?, name=?, email=?, hash=?, created_at=?, updated_at=?, profile=?, resume=? WHERE id=?',
+      await pool.query('UPDATE users SET role=?, name=?, email=?, hash=?, created_at=?, updated_at=?, profile=?, resume=?, extra=? WHERE id=?',
         [...userVals(u).slice(1), u.id]);
     },
     async listApps() { const [rows] = await pool.query('SELECT * FROM applications'); return rows.map(toApp); },
     async listAppsByUser(userId) { const [rows] = await pool.query('SELECT * FROM applications WHERE user_id = ?', [userId]); return rows.map(toApp); },
     async getApp(id) { return toApp(await one('SELECT * FROM applications WHERE id = ?', [id])); },
     async insertApp(a) {
-      await pool.query('INSERT INTO applications (id, user_id, job_id, title, dept, location, applied_at, status, withdrawn_at, updated_at, history) VALUES (?,?,?,?,?,?,?,?,?,?,?)', appVals(a));
+      await pool.query('INSERT INTO applications (id, user_id, job_id, title, dept, location, applied_at, status, withdrawn_at, updated_at, history, snapshot) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)', appVals(a));
     },
     async saveApp(a) {
-      await pool.query('UPDATE applications SET user_id=?, job_id=?, title=?, dept=?, location=?, applied_at=?, status=?, withdrawn_at=?, updated_at=?, history=? WHERE id=?',
+      await pool.query('UPDATE applications SET user_id=?, job_id=?, title=?, dept=?, location=?, applied_at=?, status=?, withdrawn_at=?, updated_at=?, history=?, snapshot=? WHERE id=?',
         [...appVals(a).slice(1), a.id]);
     },
     async addSession(s) {
@@ -206,6 +230,16 @@ async function mysqlStore() {
       return r ? { hash: r.hash, userId: r.user_id, exp: Number(r.exp) } : null;
     },
     async deleteSession(hash) { await pool.query('DELETE FROM sessions WHERE hash = ?', [hash]); },
+    async deleteSessionsForUser(userId) { await pool.query('DELETE FROM sessions WHERE user_id = ?', [userId]); },
+    async addReset(r) {
+      await pool.query('DELETE FROM password_resets WHERE exp < ? OR user_id = ?', [Date.now(), r.userId]);
+      await pool.query('INSERT INTO password_resets (hash, user_id, exp) VALUES (?,?,?)', [r.hash, r.userId, r.exp]);
+    },
+    async getReset(hash) {
+      const r = await one('SELECT * FROM password_resets WHERE hash = ? AND exp > ?', [hash, Date.now()]);
+      return r ? { hash: r.hash, userId: r.user_id, exp: Number(r.exp) } : null;
+    },
+    async deleteResets(userId) { await pool.query('DELETE FROM password_resets WHERE user_id = ?', [userId]); },
     async putResume(file, buffer) { await pool.query('REPLACE INTO resumes (file, data) VALUES (?, ?)', [file, buffer]); },
     async getResume(file) { const r = await one('SELECT data FROM resumes WHERE file = ?', [file]); return r ? Buffer.from(r.data) : null; },
     async deleteResume(file) { await pool.query('DELETE FROM resumes WHERE file = ?', [file]); }

@@ -131,6 +131,18 @@
     finally { sel.disabled = false; }
   });
 
+  // Unlock a submitted profile so the candidate can correct it
+  document.addEventListener("click", async (e) => {
+    const b = e.target.closest("[data-unlock]"); if (!b) return;
+    if (!confirm("Allow this candidate to edit their profile? It locks again after they save.")) return;
+    b.disabled = true;
+    try {
+      await API.post(`/api/admin/candidates/${encodeURIComponent(b.dataset.unlock)}/unlock`);
+      b.outerHTML = '<span class="muted">Candidate can edit their profile once more</span>';
+      toast("Profile unlocked. The candidate can now make changes.");
+    } catch (ex) { b.disabled = false; onAuthError(ex); }
+  });
+
   // Candidate detail modal
   const modal = $("#candModal");
   const closeModal = () => { modal.hidden = true; document.body.style.overflow = ""; };
@@ -152,6 +164,8 @@
           <a class="btn btn-small" href="mailto:${esc(c.email)}">Email</a>
           ${p.phone ? `<a class="btn btn-small" href="tel:${esc(p.phone.replace(/\s/g, ""))}">Call</a>` : ""}
           ${c.resume ? `<a class="btn btn-outline dark" href="/api/admin/candidates/${encodeURIComponent(c.id)}/resume">Download resume</a>` : '<span class="muted">No resume uploaded</span>'}
+          ${c.locked ? `<button class="btn btn-outline dark" data-unlock="${esc(c.id)}">Allow profile edit</button>`
+            : c.completeness.complete ? '<span class="muted">Candidate can edit their profile once more</span>' : ""}
         </div>
         <dl class="details">
           ${row("Email", esc(c.email))}${row("Phone", esc(p.phone))}${row("Date of birth", esc(p.dob))}${row("Gender", esc(p.gender))}

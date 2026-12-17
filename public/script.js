@@ -1,7 +1,7 @@
 (async function () {
   const $ = (s, el = document) => el.querySelector(s);
   const esc = API.esc;
-  let JOBS = [], me = null, myApps = [];
+  let JOBS = [], me = null, myApps = [], cfg = { hrEmail: "", passwordResetByEmail: false };
 
   $("#year").textContent = new Date().getFullYear();
 
@@ -41,14 +41,22 @@
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeModals(); });
 
   // Auth modal
-  const authModal = $("#authModal"), loginForm = $("#loginForm"), regForm = $("#regForm");
+  const authModal = $("#authModal"), loginForm = $("#loginForm"), regForm = $("#regForm"), forgotForm = $("#forgotForm");
   function showAuth(tab) {
     $("#authBody").hidden = false; $("#creds").hidden = true;
-    authModal.querySelectorAll(".tabs button").forEach((b) => b.classList.toggle("active", b.dataset.tab === tab));
-    loginForm.hidden = tab !== "login"; regForm.hidden = tab !== "register";
-    [loginForm, regForm].forEach((f) => { f.querySelector(".error").textContent = ""; });
-    openModal(authModal);
+    authModal.querySelectorAll(".tabs button").forEach((b) => b.classList.toggle("active", b.dataset.tab === tab || (tab === "forgot" && b.dataset.tab === "login")));
+    loginForm.hidden = tab !== "login"; regForm.hidden = tab !== "register"; forgotForm.hidden = tab !== "forgot";
+    [loginForm, regForm, forgotForm].forEach((f) => { f.querySelector(".error").textContent = ""; });
+    forgotForm.querySelector(".ok-msg").hidden = true;
+    if (authModal.hidden) openModal(authModal);
+    const first = { login: loginForm, register: regForm, forgot: forgotForm }[tab].querySelector("input");
+    if (first) first.focus();
   }
+  $("#forgotLink").addEventListener("click", (e) => {
+    e.preventDefault();
+    forgotForm.email.value = loginForm.id.value.includes("@") ? loginForm.id.value : "";
+    showAuth("forgot");
+  });
   document.addEventListener("click", (e) => {
     const a = e.target.closest("[data-auth]"); if (!a) return;
     e.preventDefault();
@@ -90,6 +98,17 @@
       $("#authBody").hidden = true; $("#creds").hidden = false; renderAuthLinks();
     });
   });
+  forgotForm.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const ok = forgotForm.querySelector(".ok-msg");
+    ok.hidden = true;
+    submit(forgotForm, async () => {
+      const r = await API.post("/api/forgot-password", { email: forgotForm.email.value });
+      ok.textContent = cfg.passwordResetByEmail ? r.message
+        : "Password reset by email is not switched on yet. Please contact HR at " + cfg.hrEmail + " to reset your password.";
+      ok.hidden = false;
+    });
+  });
   $("#cGo").addEventListener("click", () => { location.href = "dashboard.html"; });
   $("#cCopy").addEventListener("click", (e) => {
     if (navigator.clipboard) navigator.clipboard.writeText($("#cId").textContent).then(() => { e.target.textContent = "Copied"; });
@@ -98,14 +117,20 @@
   // Load data
   renderAuthLinks();
   try {
-    const [jobs, user, cfg] = await Promise.all([API.get("/api/jobs"), API.me(), API.get("/api/config")]);
-    JOBS = jobs; me = user;
+    const [jobs, user, config] = await Promise.all([API.get("/api/jobs"), API.me(), API.get("/api/config")]);
+    JOBS = jobs; me = user; cfg = config;
     if (me) myApps = await API.get("/api/me/applications");
     $("#hrMail").innerHTML = 'Questions? <a href="mailto:' + esc(cfg.hrEmail) + '">' + esc(cfg.hrEmail) + "</a>";
   } catch (ex) {
     $("#count").textContent = ex.message;
   }
   renderAuthLinks();
+  // Links such as index.html?login=1 (after a password reset) open the right form
+  const qs = new URLSearchParams(location.search);
+  if (!me && (qs.has("login") || qs.has("forgot"))) {
+    history.replaceState(null, "", location.pathname);
+    showAuth(qs.has("forgot") ? "forgot" : "login");
+  }
 
   // Filters + job list
   const fDept = $("#fDept"), fLoc = $("#fLoc"), fType = $("#fType"), search = $("#search");

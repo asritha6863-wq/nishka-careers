@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<title>Reset password | Nishka Careers</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;1,400;1,500&family=Jost:wght@300;400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body class="dash-body">
+
+<header class="header">
+  <a class="logo" href="index.html" aria-label="Nishka Jewellery"><img src="logo.png" alt="Nishka Momentous Jewellery"></a>
+  <div class="header-actions"><a class="auth-link" href="index.html">Home</a></div>
+</header>
+
+<main class="login-wrap">
+  <form id="resetForm" class="login-box authform" novalidate>
+    <p class="eyebrow">Nishka Careers</p>
+    <h2>Set a new password</h2>
+    <label>New password<input name="password" type="password" required minlength="8" autocomplete="new-password"></label>
+    <label>Confirm new password<input name="confirm" type="password" required autocomplete="new-password"></label>
+    <p class="error" role="alert"></p>
+    <button class="btn btn-solid" type="submit">Save new password</button>
+  </form>
+  <div id="resetDone" class="login-box" hidden>
+    <div class="tick">✓</div>
+    <h2>Password updated</h2>
+    <p class="muted" style="margin-bottom:20px">You can now log in with your new password.</p>
+    <a class="btn btn-solid" href="index.html?login=1" style="text-align:center">Go to login</a>
+  </div>
+</main>
+
+<script src="api.js"></script>
+<script>
+(function () {
+  const form = document.getElementById("resetForm"), err = form.querySelector(".error");
+  const token = new URLSearchParams(location.search).get("token") || "";
+  // Remove the token from the address bar and history
+  history.replaceState(null, "", location.pathname);
+  if (!/^[a-f0-9]{64}$/.test(token)) {
+    err.innerHTML = 'This reset link is invalid. <a href="index.html?forgot=1">Request a new one</a>.';
+    form.querySelector("button").disabled = true;
+  }
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    err.textContent = "";
+    if (form.password.value.length < 8) { err.textContent = "Password must be at least 8 characters."; return; }
+    if (form.password.value !== form.confirm.value) { err.textContent = "Passwords do not match."; return; }
+    const btn = form.querySelector("button[type=submit]");
+    btn.disabled = true; btn.textContent = "Saving...";
+    try {
+      await API.post("/api/reset-password", { token, password: form.password.value });
+      form.hidden = true; document.getElementById("resetDone").hidden = false;
+    } catch (ex) {
+      err.innerHTML = API.esc(ex.message) + ' <a href="index.html?forgot=1">Request a new link</a>.';
+      btn.disabled = false; btn.textContent = "Save new password";
+    }
+  });
+})();
+</script>
+</body>
+</html>
