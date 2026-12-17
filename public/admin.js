@@ -176,6 +176,8 @@
           ${row("Expected salary", API.aed(p.expectedSalary) + (p.expectedSalary ? " / month" : ""))}${row("Notice period", esc(p.notice))}
           ${row("Link", p.link ? `<a href="${esc(p.link)}" target="_blank" rel="noopener noreferrer">${esc(p.link)}</a>` : "")}
           ${row("Skills", esc(p.skills))}
+          ${row("Heard about us", esc(p.heardFrom === "Other" ? `Other: ${p.heardFromOther || ""}` : p.heardFrom))}
+          ${row("Worked at Nishka before", p.formerEmployee === "Yes" ? `<strong>Yes</strong>, employee ID ${esc(p.employeeId)}` : esc(p.formerEmployee))}
         </dl>
         ${p.about ? `<h5 class="sub">About</h5><p class="about">${esc(p.about)}</p>` : ""}
         <h5 class="sub">Applications</h5>

@@ -1,7 +1,7 @@
 (async function () {
   const $ = (s, el = document) => el.querySelector(s);
   const esc = API.esc;
-  const FIELDS = ["city", "qualification", "experience", "company", "expectedSalary", "notice", "link", "skills", "about"];
+  const FIELDS = ["city", "qualification", "experience", "company", "expectedSalary", "notice", "link", "skills", "about", "heardFrom", "heardFromOther", "employeeId"];
   const CLOSED = ["Withdrawn", "Hired", "Rejected"];
   const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 
@@ -61,6 +61,20 @@
   }
   fillDays();
 
+  /* ---------- How did you hear about us / former employee ---------- */
+  function syncExtraFields() {
+    const other = form.heardFrom.value === "Other";
+    $("#heardOtherWrap").hidden = !other;
+    form.heardFromOther.required = other;
+    const yes = form.formerEmployee.value === "Yes";
+    $("#empIdWrap").hidden = !yes;
+    form.employeeId.required = yes;
+  }
+  form.heardFrom.addEventListener("change", syncExtraFields);
+  form.querySelectorAll('input[name="formerEmployee"]').forEach((r) => r.addEventListener("change", syncExtraFields));
+  const heardText = (p) => (p.heardFrom === "Other" ? `Other: ${p.heardFromOther || ""}` : p.heardFrom);
+  const formerText = (p) => (p.formerEmployee === "Yes" ? `Yes (employee ID ${p.employeeId})` : p.formerEmployee);
+
   function setPhone(phone) {
     const p = API.splitPhone(phone);
     form.phoneCode.value = p.code; form.phoneNumber.value = p.number;
@@ -83,6 +97,7 @@
         row("Expected salary", p.expectedSalary ? API.aed(p.expectedSalary) + " / month" : "") + row("Notice period", esc(p.notice)) +
         row("Link", p.link ? `<a href="${esc(p.link)}" target="_blank" rel="noopener noreferrer">${esc(p.link)}</a>` : "") +
         row("Key skills", esc(p.skills)) + row("About", esc(p.about)) +
+        row("How you heard about us", esc(heardText(p))) + row("Worked at Nishka before", esc(formerText(p))) +
         row("Resume", user.resume ? `<a href="/api/me/resume">${esc(user.resume.name)}</a>` : "");
       const hr = $("#hrLink"); hr.textContent = cfg.hrEmail; hr.href = "mailto:" + cfg.hrEmail;
       return;
@@ -92,6 +107,8 @@
     setDob(user.profile.dob);
     form.gender.value = user.profile.gender || "";
     FIELDS.forEach((f) => { if (form[f]) form[f].value = user.profile[f] || ""; });
+    form.querySelectorAll('input[name="formerEmployee"]').forEach((r) => { r.checked = r.value === user.profile.formerEmployee; });
+    syncExtraFields();
     form.resume.value = "";
     renderResumeNote();
   }
@@ -259,6 +276,7 @@
         ${row("Name", esc(user.name))}${row("Email", esc(user.email))}${row("Mobile", esc(p.phone))}
         ${row("Age", user.age != null ? user.age + " years" : "")}${row("Experience", esc(p.experience))}${row("Notice period", esc(p.notice))}
         ${row("Expected salary", p.expectedSalary ? API.aed(p.expectedSalary) + " / month" : "")}${row("Resume", user.resume ? esc(user.resume.name) : "")}
+        ${row("How you heard about us", esc(heardText(p)))}${row("Worked at Nishka before", esc(formerText(p)))}
       </dl>
       <button class="start-btn primary" data-start="submit" data-job="${esc(id)}">Submit Application</button>
       <button class="start-btn" data-start="back" data-job="${esc(id)}">Back</button>`;
@@ -399,6 +417,8 @@
         <div><dt>Experience</dt><dd>${esc(s.experience) || "—"}</dd></div>
         <div><dt>Notice period</dt><dd>${esc(s.notice) || "—"}</dd></div>
         <div><dt>Resume submitted</dt><dd>${s.resume ? `<a href="/api/me/applications/${encodeURIComponent(a.id)}/resume">${esc(s.resume.name)}</a>` : "—"}</dd></div>
+        ${s.heardFrom ? `<div><dt>How you heard about us</dt><dd>${esc(s.heardFrom)}</dd></div>` : ""}
+        ${s.formerEmployee ? `<div><dt>Worked at Nishka before</dt><dd>${esc(s.formerEmployee === "Yes" ? `Yes (employee ID ${s.employeeId})` : s.formerEmployee)}</dd></div>` : ""}
       </dl>
       <h5 class="sub">Job description</h5>
       ${a.job ? `<p class="about">${esc(j.summary)}</p>

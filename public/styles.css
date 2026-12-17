@@ -411,3 +411,12 @@ tr.withdrawn td{color:#999}
 .start-note{font-size:13px;color:var(--muted);margin-top:4px}
 .start-box .details{text-align:left}
 @media (max-width:760px){.dob-row{grid-template-columns:1fr 1.4fr 1.1fr}}
+
+/* Yes / No radio buttons */
+.radio-row{display:flex;gap:12px;margin-top:8px;flex-wrap:wrap}
+form label.radio{display:flex;align-items:center;gap:8px;margin:0;padding:10px 18px;border:1px solid #ddd0c8;background:#fff;cursor:pointer;
+  text-transform:none;letter-spacing:0;font-size:15px;color:var(--ink)}
+form label.radio input{width:auto;margin:0;accent-color:var(--brand)}
+form label.radio:has(input:checked){border-color:var(--brand);background:#fdf3f5}
+form label.radio:has(input.invalid){border-color:#d00}
+.field.q .field-label{text-transform:none;letter-spacing:0;font-size:14px;color:var(--ink)}

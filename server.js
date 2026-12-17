@@ -19,12 +19,15 @@ const SESSION_MS = 7 * 24 * 60 * 60 * 1000;
 
 const STATUSES = ['Submitted', 'Under review', 'Shortlisted', 'Interview', 'Offered', 'Hired', 'Rejected'];
 const CLOSED = ['Withdrawn', 'Hired', 'Rejected']; // candidate cannot withdraw these
-const REQUIRED = ['phone', 'dob', 'gender', 'city', 'qualification', 'experience', 'skills', 'expectedSalary'];
+const REQUIRED = ['phone', 'dob', 'gender', 'city', 'qualification', 'experience', 'skills', 'expectedSalary', 'heardFrom', 'formerEmployee'];
 const OPTIONS = {
   gender: ['Female', 'Male', 'Other', 'Prefer not to say'],
   qualification: ['10th / 12th', 'Diploma', 'Graduate', 'Post graduate', 'Other'],
   experience: ['Fresher', '1-3 years', '3-5 years', '5-10 years', '10+ years'],
-  notice: ['', 'Immediate', '15 days', '30 days', '60 days', '90 days']
+  notice: ['', 'Immediate', '15 days', '30 days', '60 days', '90 days'],
+  heardFrom: ['LinkedIn', 'Indeed', 'Naukri / Naukrigulf', 'Bayt', 'Nishka website', 'Instagram', 'Facebook', 'Employee referral',
+    'Friend or family', 'Recruitment agency', 'Job fair', 'Newspaper', 'Walk-in at a Nishka store', 'Other'],
+  formerEmployee: ['Yes', 'No']
 };
 
 let store; // set at startup
@@ -350,7 +353,9 @@ function cleanProfile(b) {
     phone: phoneFrom(b), dob: str(b.dob, 10), gender: str(b.gender, 30), city: str(b.city, 80),
     qualification: str(b.qualification, 40), experience: str(b.experience, 30), company: str(b.company, 100),
     expectedSalary: str(b.expectedSalary, 10), notice: str(b.notice, 20), link: str(b.link, 300),
-    skills: str(b.skills, 300), about: str(b.about, 2000)
+    skills: str(b.skills, 300), about: str(b.about, 2000),
+    heardFrom: str(b.heardFrom, 40), heardFromOther: str(b.heardFromOther, 100),
+    formerEmployee: str(b.formerEmployee, 3), employeeId: str(b.employeeId, 20).toUpperCase()
   };
   const name = str(b.name, 100);
   if (!name) throw bad('Please enter your full name.');
@@ -365,6 +370,10 @@ function cleanProfile(b) {
   if (!Number.isFinite(sal) || sal < 500 || sal > 1000000) throw bad('Expected salary must be between AED 500 and AED 1,000,000 per month.');
   p.expectedSalary = String(Math.round(sal));
   if (p.link && !/^https?:\/\/\S+$/i.test(p.link)) throw bad('Link must start with http:// or https://');
+  if (p.heardFrom === 'Other' && !p.heardFromOther) throw bad('Please tell us where you heard about us.');
+  if (p.heardFrom !== 'Other') p.heardFromOther = '';
+  if (p.formerEmployee === 'Yes' && !/^[A-Z0-9][A-Z0-9\-\/]{1,19}$/.test(p.employeeId)) throw bad('Please enter your Nishka employee ID (letters and numbers only).');
+  if (p.formerEmployee !== 'Yes') p.employeeId = '';
   return { name, profile: p };
 }
 
@@ -436,7 +445,12 @@ app.post('/api/me/applications', candidateOnly, async (req, res) => {
     id: crypto.randomUUID(), userId: req.user.id, jobId, title: job.title, dept: job.dept, location: job.location, at: t, status: 'Submitted',
     history: [{ status: 'Submitted', at: t }],
     // What the candidate submitted with this application
-    snapshot: { expectedSalary: p.expectedSalary, experience: p.experience, notice: p.notice, resume: r ? { file: r.file, originalName: r.originalName } : null }
+    snapshot: {
+      expectedSalary: p.expectedSalary, experience: p.experience, notice: p.notice,
+      heardFrom: p.heardFrom === 'Other' ? `Other: ${p.heardFromOther}` : p.heardFrom,
+      formerEmployee: p.formerEmployee, employeeId: p.employeeId || '',
+      resume: r ? { file: r.file, originalName: r.originalName } : null
+    }
   };
   await store.insertApp(a);
   res.status(201).json(publicApp(a));
@@ -537,7 +551,8 @@ app.get('/api/admin/export/candidates.csv', adminOnly, async (req, res) => {
     return '"' + s.replace(/"/g, '""') + '"';
   };
   const head = ['Candidate ID', 'Name', 'Email', 'Phone', 'Date of birth', 'Age', 'Gender', 'City', 'Qualification', 'Experience',
-    'Current company', 'Expected salary (AED/month)', 'Notice period', 'Skills', 'Link', 'Resume uploaded', 'Applications', 'Registered'];
+    'Current company', 'Expected salary (AED/month)', 'Notice period', 'Skills', 'Link', 'How they heard about us', 'Former Nishka employee',
+    'Employee ID', 'Resume uploaded', 'Applications', 'Registered'];
   const rows = cands.sort(newest).map((u) => {
     const p = u.profile || {};
     const list = apps.filter((a) => a.userId === u.id).map((a) => {
@@ -545,7 +560,9 @@ app.get('/api/admin/export/candidates.csv', adminOnly, async (req, res) => {
       return `${a.title} (${a.status}${w && w.reason ? ': ' + w.reason + (w.note ? ' - ' + w.note : '') : ''})`;
     }).join('; ');
     return [u.id, u.name, u.email, p.phone, p.dob, ageFrom(p.dob) ?? '', p.gender, p.city, p.qualification, p.experience, p.company,
-      p.expectedSalary, p.notice, p.skills, p.link, u.resume ? 'Yes' : 'No', list, u.createdAt.slice(0, 10)];
+      p.expectedSalary, p.notice, p.skills, p.link,
+      p.heardFrom === 'Other' ? `Other: ${p.heardFromOther || ''}` : p.heardFrom, p.formerEmployee, p.employeeId,
+      u.resume ? 'Yes' : 'No', list, u.createdAt.slice(0, 10)];
   });
   res.set({ 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="nishka-candidates-${now().slice(0, 10)}.csv"` });
   res.send('\uFEFF' + [head, ...rows].map((r) => r.map(cell).join(',')).join('\r\n'));

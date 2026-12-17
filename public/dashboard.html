@@ -77,6 +77,27 @@
           <label>LinkedIn / portfolio link<input name="link" type="url" placeholder="https://"></label>
         </div>
         <label>Key skills *<input name="skills" required placeholder="e.g. Customer service, CAD, Tally"></label>
+
+        <div class="grid">
+          <label>How did you hear about us? *
+            <select name="heardFrom" required>
+              <option value="">Select</option>
+              <option>LinkedIn</option><option>Indeed</option><option>Naukri / Naukrigulf</option><option>Bayt</option>
+              <option>Nishka website</option><option>Instagram</option><option>Facebook</option><option>Employee referral</option>
+              <option>Friend or family</option><option>Recruitment agency</option><option>Job fair</option><option>Newspaper</option>
+              <option>Walk-in at a Nishka store</option><option>Other</option>
+            </select>
+          </label>
+          <label id="heardOtherWrap" hidden>Please specify *<input name="heardFromOther" maxlength="100"></label>
+        </div>
+        <div class="field q">
+          <span class="field-label">Have you ever been employed by Nishka or its subsidiaries as either an employee or contractor? *</span>
+          <span class="radio-row" role="radiogroup">
+            <label class="radio"><input type="radio" name="formerEmployee" value="Yes" required> Yes</label>
+            <label class="radio"><input type="radio" name="formerEmployee" value="No"> No</label>
+          </span>
+        </div>
+        <label id="empIdWrap" hidden>If yes, share your employee ID *<input name="employeeId" maxlength="20" placeholder="e.g. NSK1234" autocomplete="off"></label>
         <label>About you<textarea name="about" rows="3"></textarea></label>
         <label>Resume (PDF/DOC/DOCX, max 5 MB) *<input name="resume" type="file" accept=".pdf,.doc,.docx"></label>
         <p class="muted" id="resumeName"></p>
