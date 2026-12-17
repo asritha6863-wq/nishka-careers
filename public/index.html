@@ -180,7 +180,9 @@
       <form class="authform" id="regForm" novalidate hidden>
         <label>Full name<input name="name" required autocomplete="name"></label>
         <label>Email<input name="email" type="email" required autocomplete="email"></label>
-        <label>Mobile number<input name="phone" type="tel" required pattern="[0-9+\-\s]{8,15}" autocomplete="tel"></label>
+        <label>Mobile number
+          <span class="phone-row"><select name="phoneCode" data-country-codes required aria-label="Country code"></select><input name="phoneNumber" type="tel" inputmode="tel" required pattern="[0-9\s\-]{6,15}" autocomplete="tel-national" placeholder="50 123 4567" aria-label="Mobile number"></span>
+        </label>
         <div class="row">
           <label>Password<input name="password" type="password" required minlength="8" autocomplete="new-password"></label>
           <label>Confirm password<input name="confirm" type="password" required autocomplete="new-password"></label>

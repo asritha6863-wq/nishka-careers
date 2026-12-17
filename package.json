@@ -13,9 +13,11 @@
   "dependencies": {
     "bcryptjs": "^3.0.3",
     "express": "^5.3.0",
+    "mammoth": "^1.13.1",
     "mongodb": "^7.10.0",
     "multer": "^2.5.0",
     "mysql2": "^3.27.0",
-    "nodemailer": "^10.6.7"
+    "nodemailer": "^10.6.7",
+    "unpdf": "^3.1.0"
   }
 }

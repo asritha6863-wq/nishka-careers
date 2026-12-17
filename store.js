@@ -165,6 +165,7 @@ async function mysqlStore() {
     if (r.resume) u.resume = parse(r.resume);
     const extra = parse(r.extra);
     if (extra && typeof extra.locked === 'boolean') u.locked = extra.locked;
+    if (extra && extra.linkedin) u.linkedin = extra.linkedin;
     return u;
   };
   const toApp = (r) => {
@@ -176,9 +177,14 @@ async function mysqlStore() {
     if (snap) a.snapshot = snap;
     return a;
   };
+  const extraOf = (u) => {
+    const x = {};
+    if (typeof u.locked === 'boolean') x.locked = u.locked;
+    if (u.linkedin) x.linkedin = u.linkedin;
+    return Object.keys(x).length ? JSON.stringify(x) : null;
+  };
   const userVals = (u) => [u.id, u.role, u.name, u.email, u.hash, u.createdAt, u.updatedAt || null,
-    u.profile ? JSON.stringify(u.profile) : null, u.resume ? JSON.stringify(u.resume) : null,
-    typeof u.locked === 'boolean' ? JSON.stringify({ locked: u.locked }) : null];
+    u.profile ? JSON.stringify(u.profile) : null, u.resume ? JSON.stringify(u.resume) : null, extraOf(u)];
   const appVals = (a) => [a.id, a.userId, a.jobId, a.title, a.dept || null, a.location || null, a.at, a.status,
     a.withdrawnAt || null, a.updatedAt || null, JSON.stringify(a.history || []), a.snapshot ? JSON.stringify(a.snapshot) : null];
   const one = async (sql, params) => { const [rows] = await pool.query(sql, params); return rows[0] || null; };

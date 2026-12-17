@@ -91,7 +91,8 @@
     submit(regForm, async () => {
       if (regForm.password.value !== regForm.confirm.value) { regForm.confirm.classList.add("invalid"); throw new Error("Passwords do not match."); }
       me = await API.post("/api/register", {
-        name: regForm.name.value, email: regForm.email.value, phone: regForm.phone.value,
+        name: regForm.name.value, email: regForm.email.value,
+        phoneCode: regForm.phoneCode.value, phoneNumber: regForm.phoneNumber.value,
         password: regForm.password.value, consent: regForm.consent.checked
       });
       $("#cName").textContent = me.name.split(" ")[0]; $("#cId").textContent = me.id; $("#cEmail").textContent = me.email;

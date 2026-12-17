@@ -6,6 +6,7 @@ const express = require('express');
 const multer = require('multer');
 const bcrypt = require('bcryptjs');
 const nodemailer = require('nodemailer');
+const { parseResume } = require('./resume-parser');
 const createStore = require('./store');
 
 try { process.loadEnvFile(path.join(__dirname, '.env')); } catch (_) { /* .env is optional */ }
@@ -34,7 +35,29 @@ const now = () => new Date().toISOString();
 const sha = (s) => crypto.createHash('sha256').update(s).digest('hex');
 const str = (v, max = 200) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
-const PHONE_RE = /^[0-9+\-\s]{8,15}$/;
+// Phone numbers are stored as "+<country code> <number>", e.g. "+971 501234567".
+const PHONE_RE = /^\+\d{1,4} \d{6,14}$/;
+const PHONE_MSG = 'Please choose your country code and enter a valid mobile number.';
+function phoneFrom(b) {
+  if (b.phoneCode !== undefined || b.phoneNumber !== undefined) {
+    const code = str(b.phoneCode, 5);
+    const num = str(b.phoneNumber, 25).replace(/[\s\-().]/g, '').replace(/^0+/, '');
+    return code && num ? `${code} ${num}` : '';
+  }
+  return str(b.phone, 25);
+}
+// Whole years between a YYYY-MM-DD date and today; null if the date is not real.
+function ageFrom(dob) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dob || '')) return null;
+  const [y, m, d] = dob.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== m - 1 || dt.getUTCDate() !== d) return null;
+  const t = new Date();
+  let age = t.getUTCFullYear() - y;
+  if (t.getUTCMonth() + 1 < m || (t.getUTCMonth() + 1 === m && t.getUTCDate() < d)) age--;
+  return age;
+}
+const MIN_AGE = 16, MAX_AGE = 80;
 class HttpError extends Error { constructor(status, msg) { super(msg); this.status = status; } }
 const bad = (msg) => new HttpError(400, msg);
 const newest = (a, b) => String(b.createdAt || b.at).localeCompare(String(a.createdAt || a.at));
@@ -55,7 +78,9 @@ function publicUser(u) {
     profile: u.profile || {},
     resume: u.resume ? { name: u.resume.originalName, uploadedAt: u.resume.uploadedAt } : null,
     completeness: u.role === 'candidate' ? completeness(u) : undefined,
-    locked: u.role === 'candidate' ? isLocked(u) : undefined
+    locked: u.role === 'candidate' ? isLocked(u) : undefined,
+    age: u.role === 'candidate' ? ageFrom((u.profile || {}).dob) : undefined,
+    linkedin: u.linkedin ? { name: u.linkedin.name, email: u.linkedin.email, at: u.linkedin.at } : null
   };
 }
 const WITHDRAW_REASONS = ['Accepted another offer', 'Salary expectations not met', 'Location not suitable', 'Role is not the right fit',
@@ -180,7 +205,7 @@ app.use(express.static(path.join(__dirname, 'public'), { extensions: ['html'] })
 
 /* ----- public ----- */
 app.get('/api/jobs', (req, res) => res.json(readJobs()));
-app.get('/api/config', (req, res) => res.json({ hrEmail: process.env.HR_EMAIL || 'careers@nishka.example', passwordResetByEmail: mailEnabled, withdrawReasons: WITHDRAW_REASONS }));
+app.get('/api/config', (req, res) => res.json({ hrEmail: process.env.HR_EMAIL || 'careers@nishka.example', passwordResetByEmail: mailEnabled, withdrawReasons: WITHDRAW_REASONS, linkedinEnabled, minAge: MIN_AGE }));
 
 /* ----- forgot / reset password (candidates) ----- */
 const RESET_MS = 30 * 60 * 1000;
@@ -228,11 +253,11 @@ app.post('/api/reset-password', async (req, res) => {
 
 app.post('/api/register', async (req, res) => {
   const b = req.body || {};
-  const name = str(b.name, 100), email = str(b.email, 150).toLowerCase(), phone = str(b.phone, 20);
+  const name = str(b.name, 100), email = str(b.email, 150).toLowerCase(), phone = phoneFrom(b);
   const password = typeof b.password === 'string' ? b.password : '';
   if (!name) throw bad('Please enter your full name.');
   if (!EMAIL_RE.test(email)) throw bad('Please enter a valid email address.');
-  if (!PHONE_RE.test(phone)) throw bad('Please enter a valid mobile number.');
+  if (!PHONE_RE.test(phone)) throw bad(PHONE_MSG);
   if (password.length < 8 || password.length > 128) throw bad('Password must be at least 8 characters.');
   if (b.consent !== true) throw bad('Please accept the consent statement.');
   const dup = new HttpError(409, 'An account with this email already exists. Please log in.');
@@ -273,13 +298,56 @@ app.post('/api/logout', async (req, res) => {
   res.json({ ok: true });
 });
 
+/* ----- Apply with LinkedIn (Sign In with LinkedIn using OpenID Connect) ----- */
+// LinkedIn only shares name, email and photo with ordinary apps; work history needs LinkedIn partner approval.
+const LI_ID = (process.env.LINKEDIN_CLIENT_ID || '').trim(), LI_SECRET = (process.env.LINKEDIN_CLIENT_SECRET || '').trim();
+const linkedinEnabled = Boolean(LI_ID && LI_SECRET);
+const LI_REDIRECT = `${APP_URL}/auth/linkedin/callback`;
+const LI_STATE = 'nk_li_state';
+
+app.get('/auth/linkedin', async (req, res) => {
+  if (!linkedinEnabled) return res.redirect('/dashboard.html?linkedin=off');
+  const u = await sessionUser(req);
+  if (!u || u.role !== 'candidate') return res.redirect('/index.html?login=1');
+  const state = crypto.randomBytes(16).toString('hex');
+  res.cookie(LI_STATE, state, { httpOnly: true, sameSite: 'lax', secure: req.secure, maxAge: 10 * 60 * 1000, path: '/auth/linkedin' });
+  const q = new URLSearchParams({ response_type: 'code', client_id: LI_ID, redirect_uri: LI_REDIRECT, state, scope: 'openid profile email' });
+  res.redirect('https://www.linkedin.com/oauth/v2/authorization?' + q);
+});
+
+app.get('/auth/linkedin/callback', async (req, res) => {
+  const fail = (why) => { if (why) console.error('LinkedIn sign-in failed:', why); res.redirect('/dashboard.html?linkedin=error'); };
+  res.clearCookie(LI_STATE, { path: '/auth/linkedin' });
+  if (!linkedinEnabled) return fail();
+  const state = cookies(req)[LI_STATE];
+  if (!state || str(req.query.state, 64) !== state) return fail('state mismatch');
+  if (req.query.error) return fail(); // user cancelled
+  const u = await sessionUser(req);
+  if (!u || u.role !== 'candidate') return res.redirect('/index.html?login=1');
+  try {
+    const tok = await fetch('https://www.linkedin.com/oauth/v2/accessToken', {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ grant_type: 'authorization_code', code: str(req.query.code, 2000), redirect_uri: LI_REDIRECT, client_id: LI_ID, client_secret: LI_SECRET })
+    });
+    if (!tok.ok) return fail('token ' + tok.status);
+    const { access_token: accessToken } = await tok.json();
+    const info = await fetch('https://api.linkedin.com/v2/userinfo', { headers: { authorization: 'Bearer ' + accessToken } });
+    if (!info.ok) return fail('userinfo ' + info.status);
+    const p = await info.json();
+    u.linkedin = { name: str(p.name, 100), email: str(p.email, 150).toLowerCase(), at: now() };
+    await store.saveUser(u);
+    res.redirect('/dashboard.html?linkedin=ok');
+  } catch (e) { fail(e.message); }
+});
+
 /* ----- candidate ----- */
 app.get('/api/me', candidateOnly, (req, res) => res.json(publicUser(req.user)));
 app.get('/api/me/resume', candidateOnly, (req, res) => sendResume(res, req.user));
 
 function cleanProfile(b) {
   const p = {
-    phone: str(b.phone, 20), dob: str(b.dob, 10), gender: str(b.gender, 30), city: str(b.city, 80),
+    phone: phoneFrom(b), dob: str(b.dob, 10), gender: str(b.gender, 30), city: str(b.city, 80),
     qualification: str(b.qualification, 40), experience: str(b.experience, 30), company: str(b.company, 100),
     expectedSalary: str(b.expectedSalary, 10), notice: str(b.notice, 20), link: str(b.link, 300),
     skills: str(b.skills, 300), about: str(b.about, 2000)
@@ -287,8 +355,11 @@ function cleanProfile(b) {
   const name = str(b.name, 100);
   if (!name) throw bad('Please enter your full name.');
   if (REQUIRED.some((f) => !p[f])) throw bad('Please complete all required fields.');
-  if (!PHONE_RE.test(p.phone)) throw bad('Please enter a valid mobile number.');
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(p.dob) || Number.isNaN(Date.parse(p.dob)) || new Date(p.dob) > new Date()) throw bad('Please enter a valid date of birth.');
+  if (!PHONE_RE.test(p.phone)) throw bad(PHONE_MSG);
+  const age = ageFrom(p.dob);
+  if (age === null || age < 0) throw bad('Please choose a valid date of birth (day, month and year).');
+  if (age < MIN_AGE) throw bad(`You must be at least ${MIN_AGE} years old to apply.`);
+  if (age > MAX_AGE) throw bad('Please check your date of birth.');
   for (const [k, list] of Object.entries(OPTIONS)) if (!list.includes(p[k])) throw bad(`Please choose a valid ${k}.`);
   const sal = Number(p.expectedSalary);
   if (!Number.isFinite(sal) || sal < 500 || sal > 1000000) throw bad('Expected salary must be between AED 500 and AED 1,000,000 per month.');
@@ -304,19 +375,35 @@ app.put('/api/me/profile', candidateOnly, upload.single('resume'), async (req, r
   if (!req.file && !u.resume) throw bad('Please upload your resume.');
   u.name = name;
   u.profile = profile;
-  if (req.file) {
-    const old = u.resume && u.resume.file;
-    const file = crypto.randomUUID() + path.extname(req.file.originalname).toLowerCase();
-    await store.putResume(file, req.file.buffer);
-    u.resume = { file, originalName: req.file.originalname.slice(0, 150), size: req.file.size, uploadedAt: now() };
-    // Keep the old file if an application still points to it.
-    const used = old && (await store.listAppsByUser(u.id)).some((a) => a.snapshot?.resume?.file === old);
-    if (old && !used) await store.deleteResume(old);
-  }
+  if (req.file) await saveResumeFile(u, req.file);
   delete u.locked; // complete profiles lock again after saving
   u.updatedAt = now();
   await store.saveUser(u);
   res.json(publicUser(u));
+});
+
+async function saveResumeFile(u, f) {
+  const old = u.resume && u.resume.file;
+  const file = crypto.randomUUID() + path.extname(f.originalname).toLowerCase();
+  await store.putResume(file, f.buffer);
+  u.resume = { file, originalName: f.originalname.slice(0, 150), size: f.size, uploadedAt: now() };
+  // Keep the old file if an application still points to it.
+  const used = old && (await store.listAppsByUser(u.id)).some((a) => a.snapshot?.resume?.file === old);
+  if (old && !used) await store.deleteResume(old);
+}
+
+// "Autofill with Resume": save the resume and return the details we could read from it.
+app.post('/api/me/resume/autofill', candidateOnly, upload.single('resume'), async (req, res) => {
+  const u = req.user;
+  if (isLocked(u)) throw new HttpError(403, 'Your profile has already been submitted.');
+  if (!req.file) throw bad('Please choose your resume file.');
+  const ext = path.extname(req.file.originalname).toLowerCase();
+  const { readable, fields } = await parseResume(req.file.buffer, ext);
+  await saveResumeFile(u, req.file);
+  u.updatedAt = now();
+  await store.saveUser(u);
+  delete fields.email; // the account email cannot change
+  res.json({ user: publicUser(u), readable, fields });
 });
 
 app.get('/api/me/applications', candidateOnly, async (req, res) => {
@@ -402,6 +489,7 @@ app.get('/api/admin/candidates', adminOnly, async (req, res) => {
     const p = u.profile || {};
     return {
       id: u.id, name: u.name, email: u.email, phone: p.phone || '', city: p.city || '',
+        age: ageFrom(p.dob),
       experience: p.experience || '', expectedSalary: p.expectedSalary || '', qualification: p.qualification || '',
       completeness: completeness(u).pct, hasResume: !!u.resume, applications: counts[u.id] || 0, createdAt: u.createdAt
     };
@@ -448,7 +536,7 @@ app.get('/api/admin/export/candidates.csv', adminOnly, async (req, res) => {
     if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; // stop spreadsheet formula injection
     return '"' + s.replace(/"/g, '""') + '"';
   };
-  const head = ['Candidate ID', 'Name', 'Email', 'Phone', 'Date of birth', 'Gender', 'City', 'Qualification', 'Experience',
+  const head = ['Candidate ID', 'Name', 'Email', 'Phone', 'Date of birth', 'Age', 'Gender', 'City', 'Qualification', 'Experience',
     'Current company', 'Expected salary (AED/month)', 'Notice period', 'Skills', 'Link', 'Resume uploaded', 'Applications', 'Registered'];
   const rows = cands.sort(newest).map((u) => {
     const p = u.profile || {};
@@ -456,7 +544,7 @@ app.get('/api/admin/export/candidates.csv', adminOnly, async (req, res) => {
       const w = withdrawalOf(a);
       return `${a.title} (${a.status}${w && w.reason ? ': ' + w.reason + (w.note ? ' - ' + w.note : '') : ''})`;
     }).join('; ');
-    return [u.id, u.name, u.email, p.phone, p.dob, p.gender, p.city, p.qualification, p.experience, p.company,
+    return [u.id, u.name, u.email, p.phone, p.dob, ageFrom(p.dob) ?? '', p.gender, p.city, p.qualification, p.experience, p.company,
       p.expectedSalary, p.notice, p.skills, p.link, u.resume ? 'Yes' : 'No', list, u.createdAt.slice(0, 10)];
   });
   res.set({ 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="nishka-candidates-${now().slice(0, 10)}.csv"` });

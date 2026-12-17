@@ -39,8 +39,41 @@ window.API = (function () {
       wrap.appendChild(btn);
     });
   }
-  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", addEyes);
-  else addEyes();
+  // Country codes for phone fields (GCC and common home countries first)
+  const COUNTRY_CODES = [
+    ["+971", "UAE"], ["+966", "Saudi Arabia"], ["+974", "Qatar"], ["+968", "Oman"], ["+965", "Kuwait"], ["+973", "Bahrain"],
+    ["+91", "India"], ["+92", "Pakistan"], ["+880", "Bangladesh"], ["+94", "Sri Lanka"], ["+977", "Nepal"], ["+63", "Philippines"],
+    ["+20", "Egypt"], ["+962", "Jordan"], ["+961", "Lebanon"], ["+44", "United Kingdom"], ["+1", "USA / Canada"]
+  ];
+  function fillCountryCodes() {
+    document.querySelectorAll("select[data-country-codes]:not([data-filled])").forEach((sel) => {
+      sel.dataset.filled = "1";
+      COUNTRY_CODES.forEach(([code, name]) => sel.add(new Option(`${name} (${code})`, code)));
+      sel.value = "+971";
+    });
+  }
+  function onReady() { addEyes(); fillCountryCodes(); }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", onReady);
+  else onReady();
+
+  // "+971 501234567" -> { code: "+971", number: "501234567" }
+  function splitPhone(phone) {
+    const m = String(phone || "").match(/^(\+\d{1,4})\s*(.*)$/);
+    const known = m && COUNTRY_CODES.some(([c]) => c === m[1]);
+    return known ? { code: m[1], number: m[2].replace(/\s/g, "") } : { code: "+971", number: String(phone || "").replace(/^\+/, "").replace(/\s/g, "") };
+  }
+  // Whole years from a YYYY-MM-DD date; null if not a real date
+  function ageFrom(dob) {
+    const m = String(dob || "").match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (!m) return null;
+    const y = +m[1], mo = +m[2], d = +m[3];
+    const dt = new Date(Date.UTC(y, mo - 1, d));
+    if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== mo - 1 || dt.getUTCDate() !== d) return null;
+    const t = new Date();
+    let age = t.getFullYear() - y;
+    if (t.getMonth() + 1 < mo || (t.getMonth() + 1 === mo && t.getDate() < d)) age--;
+    return age;
+  }
 
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   return {
@@ -52,6 +85,7 @@ window.API = (function () {
     esc,
     date: (s) => (s ? new Date(s).toLocaleDateString(undefined, { day: "2-digit", month: "short", year: "numeric" }) : ""),
     aed: (n) => (n ? "AED " + Number(n).toLocaleString("en-US") : ""),
-    statusClass: (s) => "badge st-" + String(s).toLowerCase().replace(/\s+/g, "-")
+    statusClass: (s) => "badge st-" + String(s).toLowerCase().replace(/\s+/g, "-"),
+    splitPhone, ageFrom, fillCountryCodes
   };
 })();

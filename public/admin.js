@@ -85,11 +85,12 @@
       const list = await API.get("/api/admin/candidates?q=" + encodeURIComponent($("#cSearch").value.trim()));
       $("#cCount").textContent = list.length + (list.length === 1 ? " candidate" : " candidates");
       $("#cList").innerHTML = list.length ? `<table class="table"><thead><tr>
-        <th>ID</th><th>Name</th><th>Contact</th><th>City</th><th>Experience</th><th>Expected</th><th>Profile</th><th>Applied</th><th>Registered</th><th></th></tr></thead><tbody>
+        <th>ID</th><th>Name</th><th>Contact</th><th>Age</th><th>City</th><th>Experience</th><th>Expected</th><th>Profile</th><th>Applied</th><th>Registered</th><th></th></tr></thead><tbody>
         ${list.map((c) => `<tr>
           <td data-label="ID">${esc(c.id)}</td>
           <td data-label="Name"><strong>${esc(c.name)}</strong></td>
           <td data-label="Contact">${esc(c.email)}<br><span class="muted">${esc(c.phone)}</span></td>
+          <td data-label="Age">${c.age != null ? c.age : "—"}</td>
           <td data-label="City">${esc(c.city) || "—"}</td>
           <td data-label="Experience">${esc(c.experience) || "—"}</td>
           <td data-label="Expected">${API.aed(c.expectedSalary) || "—"}</td>
@@ -169,7 +170,8 @@
             : c.completeness.complete ? '<span class="muted">Candidate can edit their profile once more</span>' : ""}
         </div>
         <dl class="details">
-          ${row("Email", esc(c.email))}${row("Phone", esc(p.phone))}${row("Date of birth", esc(p.dob))}${row("Gender", esc(p.gender))}
+          ${row("Email", esc(c.email))}${row("Phone", esc(p.phone))}${row("Date of birth", esc(p.dob) + (c.age != null ? ` (age ${c.age})` : ""))}${row("Gender", esc(p.gender))}
+          ${c.linkedin ? row("LinkedIn", "Connected as " + esc(c.linkedin.name)) : ""}
           ${row("City", esc(p.city))}${row("Qualification", esc(p.qualification))}${row("Experience", esc(p.experience))}${row("Current company", esc(p.company))}
           ${row("Expected salary", API.aed(p.expectedSalary) + (p.expectedSalary ? " / month" : ""))}${row("Notice period", esc(p.notice))}
           ${row("Link", p.link ? `<a href="${esc(p.link)}" target="_blank" rel="noopener noreferrer">${esc(p.link)}</a>` : "")}
