@@ -57,6 +57,25 @@
       ? `<div class="wd-reason"><strong>Reason:</strong> ${esc(a.withdrawal.reason)}${a.withdrawal.note ? ` – ${esc(a.withdrawal.note)}` : ""}</div>` : ""}`
     : `<select class="status-select" data-app="${esc(a.id)}" aria-label="Status">${STATUSES.map((s) => `<option${s === a.status ? " selected" : ""}>${esc(s)}</option>`).join("")}</select>`;
 
+  // Whether the application reached Nishka One
+  const syncBadge = (a) => {
+    const x = a.external; if (!x) return "";
+    if (x.status === "sent") return `<div class="sync ok" title="${esc(x.message || "")}">✓ In Nishka One${x.reference ? " · ref " + esc(x.reference) : ""}</div>`;
+    const again = a.status !== "Withdrawn" ? ` <button class="btn-link" data-resend="${esc(a.id)}">Send again</button>` : "";
+    if (x.status === "failed") return `<div class="sync bad" title="${esc(x.message || "")}">✕ Not sent to Nishka One: ${esc(x.message || "rejected")}${again}</div>`;
+    return `<div class="sync wait" title="${esc(x.message || "")}">… Waiting to send to Nishka One (tries: ${x.attempts || 0})${again}</div>`;
+  };
+  document.addEventListener("click", async (e) => {
+    const b = e.target.closest("[data-resend]"); if (!b) return;
+    b.disabled = true; b.textContent = "Sending...";
+    try {
+      const a = await API.post(`/api/admin/applications/${encodeURIComponent(b.dataset.resend)}/resend`);
+      const ok = a.external && a.external.status === "sent";
+      toast(ok ? "Sent to Nishka One." : "Still not sent: " + ((a.external && a.external.message) || "unknown error"), !ok);
+      b.closest(".sync").outerHTML = syncBadge(a);
+    } catch (ex) { b.disabled = false; b.textContent = "Send again"; onAuthError(ex); }
+  });
+
   // Overview
   async function loadOverview() {
     try {
@@ -114,7 +133,7 @@
         <th>Candidate</th><th>Role</th><th>Applied</th><th>Experience</th><th>Expected</th><th>Status</th><th></th></tr></thead><tbody>
         ${list.map((a) => `<tr>
           <td data-label="Candidate"><strong>${esc(a.candidate.name)}</strong><br><span class="muted">${esc(a.candidate.id)} · ${esc(a.candidate.phone)}</span></td>
-          <td data-label="Role">${esc(a.title)}<br><span class="muted">${esc(a.location)}</span></td>
+          <td data-label="Role">${esc(a.title)}<br><span class="muted">${esc(a.location)}</span>${syncBadge(a)}</td>
           <td data-label="Applied">${API.date(a.at)}</td>
           <td data-label="Experience">${esc(a.candidate.experience) || "—"}</td>
           <td data-label="Expected">${API.aed(a.candidate.expectedSalary) || "—"}</td>
@@ -182,7 +201,7 @@
         ${p.about ? `<h5 class="sub">About</h5><p class="about">${esc(p.about)}</p>` : ""}
         <h5 class="sub">Applications</h5>
         ${c.applications.length ? `<table class="table"><thead><tr><th>Role</th><th>Applied</th><th>Status</th></tr></thead><tbody>
-          ${c.applications.map((a) => `<tr><td data-label="Role">${esc(a.title)}</td><td data-label="Applied">${API.date(a.at)}</td><td data-label="Status">${statusSelect(a)}</td></tr>`).join("")}
+          ${c.applications.map((a) => `<tr><td data-label="Role">${esc(a.title)}${syncBadge(a)}</td><td data-label="Applied">${API.date(a.at)}</td><td data-label="Status">${statusSelect(a)}</td></tr>`).join("")}
           </tbody></table>` : '<p class="muted">No applications yet.</p>'}`;
       modal.hidden = false; document.body.style.overflow = "hidden";
       modal.querySelector(".close").focus();

@@ -13,7 +13,7 @@ try { process.loadEnvFile(path.join(__dirname, '.env')); } catch (_) { /* .env i
 
 const PORT = Number(process.env.PORT) || 8080;
 const PROD = process.env.NODE_ENV === 'production';
-const JOBS_FILE = path.join(__dirname, 'jobs.json');
+
 const COOKIE = 'nk_sid';
 const SESSION_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -31,7 +31,9 @@ const OPTIONS = {
 };
 
 let store; // set at startup
-const readJobs = () => JSON.parse(fs.readFileSync(JOBS_FILE, 'utf8'));
+// Loaded after .env so NISHKA_ONE_URL is seen. Jobs come from Nishka One when it is set, otherwise from jobs.json.
+const nishkaOne = require('./nishka-one');
+const readJobs = () => nishkaOne.getJobs();
 
 /* ---------------- helpers ---------------- */
 const now = () => new Date().toISOString();
@@ -96,7 +98,8 @@ function withdrawalOf(a) {
 // Hide internal file names from candidates.
 function publicApp(a) {
   const s = a.snapshot || {};
-  return { ...a, snapshot: { ...s, resume: s.resume ? { name: s.resume.originalName } : null }, withdrawal: withdrawalOf(a) };
+  const { external, ...rest } = a; // internal sync details stay with HR
+  return { ...rest, snapshot: { ...s, resume: s.resume ? { name: s.resume.originalName } : null }, withdrawal: withdrawalOf(a) };
 }
 async function findCandidate(id) {
   const u = await store.getUserById(id);
@@ -144,12 +147,13 @@ function rateLimit(key) {
 }
 
 /* ---------------- resume uploads (kept in memory, then stored by the store) ---------------- */
-const RESUME_EXT = { '.pdf': 'application/pdf', '.doc': 'application/msword', '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' };
+// Old .doc files are not accepted: Nishka One and the resume reader only handle PDF and DOCX.
+const RESUME_EXT = { '.pdf': 'application/pdf', '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' };
 const upload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 5 * 1024 * 1024, files: 1, fields: 30 },
   fileFilter: (req, file, cb) => (RESUME_EXT[path.extname(file.originalname).toLowerCase()]
-    ? cb(null, true) : cb(bad('Resume must be a PDF, DOC or DOCX file.')))
+    ? cb(null, true) : cb(bad('Resume must be a PDF or DOCX file.')))
 });
 async function sendResume(res, u, resume = u.resume) {
   if (!resume) throw new HttpError(404, 'No resume uploaded.');
@@ -207,7 +211,7 @@ app.use('/api', (req, res, next) => {
 app.use(express.static(path.join(__dirname, 'public'), { extensions: ['html'] }));
 
 /* ----- public ----- */
-app.get('/api/jobs', (req, res) => res.json(readJobs()));
+app.get('/api/jobs', async (req, res) => res.json(await readJobs()));
 app.get('/api/config', (req, res) => res.json({ hrEmail: process.env.HR_EMAIL || 'careers@nishka.example', passwordResetByEmail: mailEnabled, withdrawReasons: WITHDRAW_REASONS, linkedinEnabled, minAge: MIN_AGE }));
 
 /* ----- forgot / reset password (candidates) ----- */
@@ -424,7 +428,7 @@ app.get('/api/me/applications/:id', candidateOnly, async (req, res) => {
   const p = req.user.profile || {};
   // Older applications have no snapshot; fall back to the current profile.
   const snapshot = a.snapshot || { expectedSalary: p.expectedSalary, experience: p.experience, notice: p.notice, resume: req.user.resume || null };
-  res.json({ ...publicApp({ ...a, snapshot }), job: readJobs().find((j) => j.id === a.jobId) || null, canWithdraw: !CLOSED.includes(a.status) });
+  res.json({ ...publicApp({ ...a, snapshot }), job: (await readJobs().catch(() => [])).find((j) => j.id === a.jobId) || null, canWithdraw: !CLOSED.includes(a.status) });
 });
 app.get('/api/me/applications/:id/resume', candidateOnly, async (req, res) => {
   const a = await store.getApp(req.params.id);
@@ -433,7 +437,7 @@ app.get('/api/me/applications/:id/resume', candidateOnly, async (req, res) => {
 });
 app.post('/api/me/applications', candidateOnly, async (req, res) => {
   const jobId = str((req.body || {}).jobId, 60);
-  const job = readJobs().find((j) => j.id === jobId);
+  const job = (await readJobs()).find((j) => j.id === jobId);
   if (!job) throw new HttpError(404, 'This role is no longer open.');
   if (!completeness(req.user).complete) throw bad('Please complete your profile before applying.');
   const mine = await store.listAppsByUser(req.user.id);
@@ -452,9 +456,38 @@ app.post('/api/me/applications', candidateOnly, async (req, res) => {
       resume: r ? { file: r.file, originalName: r.originalName } : null
     }
   };
+  if (nishkaOne.enabled) a.external = { system: 'Nishka One', status: 'retry', attempts: 0, ip: req.ip };
   await store.insertApp(a);
+  if (nishkaOne.enabled) await sendToNishkaOne(a, req.user);
   res.status(201).json(publicApp(a));
 });
+
+/* ----- forward applications to Nishka One (HR sees them there) ----- */
+const MAX_TRIES = 12;
+async function sendToNishkaOne(a, u) {
+  const x = a.external;
+  if (!x || x.status !== 'retry' || x.attempts >= MAX_TRIES || a.status === 'Withdrawn') return;
+  try {
+    const resume = a.snapshot && a.snapshot.resume;
+    const cv = resume && await store.getResume(resume.file);
+    const r = cv
+      ? await nishkaOne.forwardApplication({ jobId: a.jobId, fullName: u.name, email: u.email, cv, cvName: resume.originalName, clientIp: x.ip })
+      : { status: 'failed', message: 'No resume file found' };
+    Object.assign(x, { status: r.status, message: r.message || '', attempts: x.attempts + 1, lastTry: now() }, r.reference ? { reference: r.reference } : {});
+    if (r.status === 'sent') { x.sentAt = now(); delete x.ip; }
+    if (r.status === 'failed') { delete x.ip; console.error(`Nishka One rejected application ${a.id}: ${r.message}`); }
+    await store.saveApp(a);
+  } catch (e) {
+    console.error('Forwarding to Nishka One failed:', e.message);
+  }
+}
+async function retryNishkaOne() {
+  const pending = (await store.listApps()).filter((a) => a.external && a.external.status === 'retry' && a.external.attempts < MAX_TRIES);
+  for (const a of pending) {
+    const u = await store.getUserById(a.userId);
+    if (u) await sendToNishkaOne(a, u);
+  }
+}
 app.post('/api/me/applications/:id/withdraw', candidateOnly, async (req, res) => {
   const b = req.body || {};
   const reason = str(b.reason, 60), note = str(b.note, 500);
@@ -543,6 +576,18 @@ app.patch('/api/admin/applications/:id', adminOnly, async (req, res) => {
   res.json(a);
 });
 
+app.post('/api/admin/applications/:id/resend', adminOnly, async (req, res) => {
+  if (!nishkaOne.enabled) throw bad('Nishka One is not connected.');
+  const a = await store.getApp(req.params.id);
+  if (!a) throw new HttpError(404, 'Application not found.');
+  if (a.status === 'Withdrawn') throw bad('The candidate has withdrawn this application.');
+  const u = await store.getUserById(a.userId);
+  if (!u) throw new HttpError(404, 'Candidate not found.');
+  a.external = { system: 'Nishka One', status: 'retry', attempts: 0 };
+  await sendToNishkaOne(a, u);
+  res.json(a);
+});
+
 app.get('/api/admin/export/candidates.csv', adminOnly, async (req, res) => {
   const [cands, apps] = await Promise.all([store.listCandidates(), store.listApps()]);
   const cell = (v) => {
@@ -603,5 +648,9 @@ async function ensureAdmin() {
 (async () => {
   store = await createStore();
   await ensureAdmin();
-  app.listen(PORT, () => console.log(`Nishka Careers running on port ${PORT} (storage: ${store.kind})`));
+  app.listen(PORT, () => console.log(`Nishka Careers running on port ${PORT} (storage: ${store.kind}; jobs: ${nishkaOne.enabled ? 'Nishka One at ' + nishkaOne.BASE : 'jobs.json'})`));
+  if (nishkaOne.enabled) {
+    setInterval(() => retryNishkaOne().catch((e) => console.error('Nishka One retry failed:', e.message)), 5 * 60 * 1000).unref();
+    retryNishkaOne().catch(() => {});
+  }
 })().catch((e) => { console.error('Startup failed:', e.message); process.exit(1); });

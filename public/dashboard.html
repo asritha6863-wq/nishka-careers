@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8">
@@ -44,7 +44,7 @@
       <h2>My Profile</h2>
       <!-- Read-only view once the profile is submitted -->
       <div id="profileView" hidden>
-        <p class="lock-note">✓ Your profile has been submitted. To change any detail, please contact HR at <a id="hrLink" href="#"></a>.</p>
+        <p class="lock-note">âœ“ Your profile has been submitted. To change any detail, please contact HR at <a id="hrLink" href="#"></a>.</p>
         <dl class="details" id="profileDl"></dl>
       </div>
       <p class="muted" id="profileIntro">Fill in your basic details once. After you save, your profile is locked and used for every application, so please check everything carefully.</p>
@@ -99,7 +99,7 @@
         </div>
         <label id="empIdWrap" hidden>If yes, share your employee ID *<input name="employeeId" maxlength="20" placeholder="e.g. NSK1234" autocomplete="off"></label>
         <label>About you<textarea name="about" rows="3"></textarea></label>
-        <label>Resume (PDF/DOC/DOCX, max 5 MB) *<input name="resume" type="file" accept=".pdf,.doc,.docx"></label>
+        <label>Resume (PDF or DOCX, max 5 MB) *<input name="resume" type="file" accept=".pdf,.docx"></label>
         <p class="muted" id="resumeName"></p>
         <p class="error" id="pErr" role="alert"></p>
         <button class="btn btn-solid" type="submit" style="max-width:260px">Submit Profile</button>
@@ -127,18 +127,18 @@
 <!-- Start your application -->
 <div class="modal" id="startModal" role="dialog" aria-modal="true" aria-labelledby="startTitle" hidden>
   <div class="modal-box small start-box">
-    <button class="close" data-close aria-label="Close">×</button>
+    <button class="close" data-close aria-label="Close">Ã—</button>
     <h3 class="start-title" id="startTitle">Start Your Application</h3>
     <p class="start-job" id="startJob"></p>
     <div id="startBody"></div>
-    <input type="file" id="autofillFile" accept=".pdf,.doc,.docx" hidden>
+    <input type="file" id="autofillFile" accept=".pdf,.docx" hidden>
   </div>
 </div>
 
 <!-- Job description before applying -->
 <div class="modal" id="jobModal" role="dialog" aria-modal="true" aria-labelledby="jobTitle" hidden>
   <div class="modal-box">
-    <button class="close" data-close aria-label="Close">×</button>
+    <button class="close" data-close aria-label="Close">Ã—</button>
     <div id="jobBody"></div>
     <button class="btn btn-solid" id="jobApply" style="margin-top:24px">Apply for this role</button>
   </div>
@@ -147,7 +147,7 @@
 <!-- Withdraw with reason -->
 <div class="modal" id="wdModal" role="dialog" aria-modal="true" aria-labelledby="wdTitle" hidden>
   <div class="modal-box small">
-    <button class="close" data-close aria-label="Close">×</button>
+    <button class="close" data-close aria-label="Close">Ã—</button>
     <form id="wdForm" class="authform" novalidate>
       <p class="eyebrow">Withdraw application</p>
       <h3 class="cand-name" id="wdTitle"></h3>
@@ -164,7 +164,7 @@
 <!-- Application summary -->
 <div class="modal" id="appModal" role="dialog" aria-modal="true" aria-labelledby="appTitle" hidden>
   <div class="modal-box">
-    <button class="close" data-close aria-label="Close">×</button>
+    <button class="close" data-close aria-label="Close">Ã—</button>
     <div id="appBody"></div>
   </div>
 </div>

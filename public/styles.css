@@ -420,3 +420,7 @@ form label.radio input{width:auto;margin:0;accent-color:var(--brand)}
 form label.radio:has(input:checked){border-color:var(--brand);background:#fdf3f5}
 form label.radio:has(input.invalid){border-color:#d00}
 .field.q .field-label{text-transform:none;letter-spacing:0;font-size:14px;color:var(--ink)}
+.sync{font-size:12px;margin-top:6px;line-height:1.4}
+.sync.ok{color:#2e7d4f}
+.sync.bad{color:#b3263e}
+.sync.wait{color:#8a6100}
