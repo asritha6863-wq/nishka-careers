@@ -92,6 +92,32 @@
   </div>
 </main>
 
+<!-- Job description before applying -->
+<div class="modal" id="jobModal" role="dialog" aria-modal="true" aria-labelledby="jobTitle" hidden>
+  <div class="modal-box">
+    <button class="close" data-close aria-label="Close">×</button>
+    <div id="jobBody"></div>
+    <button class="btn btn-solid" id="jobApply" style="margin-top:24px">Apply for this role</button>
+  </div>
+</div>
+
+<!-- Withdraw with reason -->
+<div class="modal" id="wdModal" role="dialog" aria-modal="true" aria-labelledby="wdTitle" hidden>
+  <div class="modal-box small">
+    <button class="close" data-close aria-label="Close">×</button>
+    <form id="wdForm" class="authform" novalidate>
+      <p class="eyebrow">Withdraw application</p>
+      <h3 class="cand-name" id="wdTitle"></h3>
+      <p class="muted" style="margin:8px 0 18px">Please tell us why you are withdrawing. You can apply again later if the role is still open.</p>
+      <label>Reason *<select name="reason" required><option value="">Select a reason</option></select></label>
+      <label>More details <span id="wdNoteReq">(optional)</span><textarea name="note" rows="3" maxlength="500"></textarea></label>
+      <p class="error" role="alert"></p>
+      <button class="btn btn-solid" type="submit">Withdraw application</button>
+      <button class="btn btn-outline dark" type="button" data-close style="width:100%;margin-top:10px">Cancel</button>
+    </form>
+  </div>
+</div>
+
 <!-- Application summary -->
 <div class="modal" id="appModal" role="dialog" aria-modal="true" aria-labelledby="appTitle" hidden>
   <div class="modal-box">

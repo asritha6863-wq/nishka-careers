@@ -380,3 +380,5 @@ tr.withdrawn td{color:#999}
 .timeline li{padding:8px 0 8px 18px;border-left:2px solid #eadfd8;position:relative}
 .timeline li::before{content:"";position:absolute;left:-6px;top:15px;width:10px;height:10px;border-radius:50%;background:var(--brand)}
 .login-box .tick{margin-bottom:10px}
+.wd-reason{font-size:13px;color:#6b5b55;margin-top:6px;line-height:1.4}
+.job{cursor:pointer}

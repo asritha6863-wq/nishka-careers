@@ -117,11 +117,43 @@
           <p>${esc(j.summary)}</p>
         </div>
         <div class="job-actions">${applied.has(j.id)
-          ? '<button class="btn btn-outline dark" disabled>Applied</button>'
-          : `<button class="btn btn-small" data-apply="${esc(j.id)}">Apply</button>`}</div>
+          ? `<button class="btn btn-outline dark" data-job="${esc(j.id)}">Applied · View</button>`
+          : `<button class="btn btn-small" data-job="${esc(j.id)}">View &amp; Apply</button>`}</div>
       </article>`).join("") : '<p class="muted">No roles match your search.</p>';
   }
-  $("#jList").addEventListener("click", (e) => { const b = e.target.closest("[data-apply]"); if (b) { b.disabled = true; applyTo(b.dataset.apply); } });
+  $("#jList").addEventListener("click", (e) => {
+    const card = e.target.closest("[data-job], .job");
+    if (!card) return;
+    const id = card.dataset.job || (card.querySelector("[data-job]") || {}).dataset?.job;
+    if (id) openJob(id);
+  });
+
+  // Job description before applying
+  const jobModal = $("#jobModal"), jobApply = $("#jobApply");
+  let jobOpen = null;
+  function openJob(id) {
+    const j = JOBS.find((x) => x.id === id); if (!j) return;
+    jobOpen = j;
+    const list = (arr) => (arr && arr.length ? `<ul>${arr.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : "");
+    $("#jobBody").innerHTML = `
+      <p class="eyebrow">Job description</p>
+      <h3 class="cand-name" id="jobTitle">${esc(j.title)}</h3>
+      <div class="tags"><span class="tag">${esc(j.dept)}</span><span class="tag">${esc(j.location)}</span><span class="tag">${esc(j.type)}</span><span class="tag">${esc(j.exp)}</span></div>
+      <p class="about" style="margin-top:12px">${esc(j.summary)}</p>
+      ${j.responsibilities ? `<h5 class="sub small">Responsibilities</h5>${list(j.responsibilities)}` : ""}
+      ${j.requirements ? `<h5 class="sub small">Requirements</h5>${list(j.requirements)}` : ""}
+      ${user.completeness.complete ? `<p class="muted" style="margin-top:16px">Your submitted profile and resume (${esc(user.resume ? user.resume.name : "")}) will be sent with this application. Expected salary: ${API.aed(user.profile.expectedSalary)} / month.</p>` : '<p class="muted" style="margin-top:16px">You need to submit your profile and resume before applying.</p>'}`;
+    const applied = apps.some((a) => a.jobId === j.id && a.status !== "Withdrawn");
+    jobApply.disabled = applied;
+    jobApply.textContent = applied ? "Already applied" : "Apply for this role";
+    openModal(jobModal);
+  }
+  jobApply.addEventListener("click", () => {
+    if (!jobOpen) return;
+    jobApply.disabled = true;
+    closeModals();
+    applyTo(jobOpen.id);
+  });
 
   async function applyTo(id) {
     sessionStorage.removeItem("nk_pending");
@@ -158,29 +190,72 @@
       </tbody></table>` : '<p class="muted">You have not applied to any roles yet.</p>';
   }
 
-  async function withdraw(id, title) {
-    if (!confirm(`Withdraw your application for "${title}"? You can apply again later if the role is still open.`)) return false;
-    try { await API.post(`/api/me/applications/${encodeURIComponent(id)}/withdraw`); toast("Application for " + title + " withdrawn."); }
-    catch (ex) { toast(ex.message, true); }
-    apps = await API.get("/api/me/applications").catch(() => apps);
-    renderApps();
-    return true;
+  // Withdraw with a reason
+  const wdModal = $("#wdModal"), wdForm = $("#wdForm");
+  (cfg.withdrawReasons || []).forEach((r) => wdForm.reason.add(new Option(r, r)));
+  wdForm.reason.addEventListener("change", () => {
+    const other = wdForm.reason.value === "Other";
+    wdForm.note.required = other;
+    $("#wdNoteReq").textContent = other ? "*" : "(optional)";
+  });
+  let wdTarget = null;
+  function withdraw(id, title) {
+    wdTarget = { id, title };
+    wdForm.reset(); wdForm.note.required = false; $("#wdNoteReq").textContent = "(optional)";
+    wdForm.querySelector(".error").textContent = "";
+    wdForm.querySelectorAll(".invalid").forEach((i) => i.classList.remove("invalid"));
+    $("#wdTitle").textContent = title;
+    closeModals(false);
+    openModal(wdModal);
   }
+  wdForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const err = wdForm.querySelector(".error"); err.textContent = "";
+    wdForm.querySelectorAll(".invalid").forEach((i) => i.classList.remove("invalid"));
+    const bad = [...wdForm.elements].filter((el) => el.willValidate && !el.checkValidity());
+    if (bad.length) {
+      bad.forEach((el) => el.classList.add("invalid"));
+      err.textContent = wdForm.reason.value === "Other" ? "Please choose a reason and tell us more." : "Please choose a reason.";
+      bad[0].focus(); return;
+    }
+    const btn = wdForm.querySelector("button[type=submit]");
+    btn.disabled = true;
+    try {
+      await API.post(`/api/me/applications/${encodeURIComponent(wdTarget.id)}/withdraw`, { reason: wdForm.reason.value, note: wdForm.note.value });
+      closeModals();
+      toast("Application for " + wdTarget.title + " withdrawn.");
+      apps = await API.get("/api/me/applications").catch(() => apps);
+      renderApps();
+    } catch (ex) { err.textContent = ex.message; }
+    finally { btn.disabled = false; }
+  });
 
   $("#aList").addEventListener("click", (e) => {
     const w = e.target.closest("[data-withdraw]");
-    if (w) { w.disabled = true; withdraw(w.dataset.withdraw, w.dataset.title).finally(() => (w.disabled = false)); return; }
+    if (w) { withdraw(w.dataset.withdraw, w.dataset.title); return; }
     const row = e.target.closest("[data-app]");
     if (row) openApp(row.dataset.app);
   });
   $("#aList").addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.dataset.app) openApp(e.target.dataset.app); });
 
-  // Application summary modal
-  const modal = $("#appModal");
+  // Shared modal open/close
   let lastFocus = null;
-  const closeModal = () => { modal.hidden = true; document.body.style.overflow = ""; if (lastFocus) lastFocus.focus(); };
-  modal.addEventListener("click", (e) => { if (e.target === modal || e.target.closest("[data-close]")) closeModal(); });
-  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !modal.hidden) closeModal(); });
+  function openModal(m) {
+    if (!document.querySelector(".modal:not([hidden])")) lastFocus = document.activeElement;
+    m.hidden = false; document.body.style.overflow = "hidden";
+    const f = m.querySelector("select, input, .close"); if (f) f.focus();
+  }
+  function closeModals(restoreFocus = true) {
+    document.querySelectorAll(".modal").forEach((m) => (m.hidden = true));
+    document.body.style.overflow = "";
+    if (restoreFocus && lastFocus) lastFocus.focus();
+  }
+  document.querySelectorAll(".modal").forEach((m) => m.addEventListener("click", (e) => {
+    if (e.target === m || e.target.closest("[data-close]")) closeModals();
+  }));
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeModals(); });
+
+  const modal = $("#appModal");
 
   async function openApp(id) {
     let a;
@@ -205,13 +280,12 @@
         ${j.requirements ? `<h5 class="sub small">Requirements</h5>${list(j.requirements)}` : ""}`
         : '<p class="muted">This role is no longer listed.</p>'}
       <h5 class="sub">Progress</h5>
-      <ol class="timeline">${(a.history || []).map((h) => `<li><span class="${API.statusClass(h.status)}">${esc(h.status)}</span> <span class="muted">${API.date(h.at)}</span></li>`).join("")}</ol>
+      <ol class="timeline">${(a.history || []).map((h) => `<li><span class="${API.statusClass(h.status)}">${esc(h.status)}</span> <span class="muted">${API.date(h.at)}</span>${h.reason
+        ? `<div class="wd-reason"><strong>Reason:</strong> ${esc(h.reason)}${h.note ? ` – ${esc(h.note)}` : ""}</div>` : ""}</li>`).join("")}</ol>
       ${a.canWithdraw ? `<button class="btn btn-outline dark" id="mWithdraw" style="margin-top:20px">Withdraw application</button>` : ""}`;
     const mw = $("#mWithdraw");
-    if (mw) mw.addEventListener("click", async () => { if (await withdraw(a.id, a.title)) closeModal(); });
-    lastFocus = document.activeElement;
-    modal.hidden = false; document.body.style.overflow = "hidden";
-    modal.querySelector(".close").focus();
+    if (mw) mw.addEventListener("click", () => withdraw(a.id, a.title));
+    openModal(modal);
   }
 
   $("#logout").addEventListener("click", async () => {

@@ -53,7 +53,8 @@
   $("#tabnav").addEventListener("click", (e) => { if (e.target.dataset.tab) showTab(e.target.dataset.tab); });
 
   const statusSelect = (a) => a.status === "Withdrawn"
-    ? `<span class="${API.statusClass(a.status)}">Withdrawn</span>`
+    ? `<span class="${API.statusClass(a.status)}">Withdrawn</span>${a.withdrawal && a.withdrawal.reason
+      ? `<div class="wd-reason"><strong>Reason:</strong> ${esc(a.withdrawal.reason)}${a.withdrawal.note ? ` – ${esc(a.withdrawal.note)}` : ""}</div>` : ""}`
     : `<select class="status-select" data-app="${esc(a.id)}" aria-label="Status">${STATUSES.map((s) => `<option${s === a.status ? " selected" : ""}>${esc(s)}</option>`).join("")}</select>`;
 
   // Overview

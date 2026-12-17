@@ -58,10 +58,17 @@ function publicUser(u) {
     locked: u.role === 'candidate' ? isLocked(u) : undefined
   };
 }
+const WITHDRAW_REASONS = ['Accepted another offer', 'Salary expectations not met', 'Location not suitable', 'Role is not the right fit',
+  'Personal reasons', 'Applied by mistake', 'Other'];
+function withdrawalOf(a) {
+  if (a.status !== 'Withdrawn') return null;
+  const h = [...(a.history || [])].reverse().find((x) => x.status === 'Withdrawn');
+  return h ? { at: h.at, reason: h.reason || '', note: h.note || '' } : null;
+}
 // Hide internal file names from candidates.
 function publicApp(a) {
   const s = a.snapshot || {};
-  return { ...a, snapshot: { ...s, resume: s.resume ? { name: s.resume.originalName } : null } };
+  return { ...a, snapshot: { ...s, resume: s.resume ? { name: s.resume.originalName } : null }, withdrawal: withdrawalOf(a) };
 }
 async function findCandidate(id) {
   const u = await store.getUserById(id);
@@ -173,7 +180,7 @@ app.use(express.static(path.join(__dirname, 'public'), { extensions: ['html'] })
 
 /* ----- public ----- */
 app.get('/api/jobs', (req, res) => res.json(readJobs()));
-app.get('/api/config', (req, res) => res.json({ hrEmail: process.env.HR_EMAIL || 'careers@nishka.example', passwordResetByEmail: mailEnabled }));
+app.get('/api/config', (req, res) => res.json({ hrEmail: process.env.HR_EMAIL || 'careers@nishka.example', passwordResetByEmail: mailEnabled, withdrawReasons: WITHDRAW_REASONS }));
 
 /* ----- forgot / reset password (candidates) ----- */
 const RESET_MS = 30 * 60 * 1000;
@@ -348,12 +355,17 @@ app.post('/api/me/applications', candidateOnly, async (req, res) => {
   res.status(201).json(publicApp(a));
 });
 app.post('/api/me/applications/:id/withdraw', candidateOnly, async (req, res) => {
+  const b = req.body || {};
+  const reason = str(b.reason, 60), note = str(b.note, 500);
+  if (!WITHDRAW_REASONS.includes(reason)) throw bad('Please choose a reason for withdrawing.');
+  if (reason === 'Other' && !note) throw bad('Please tell us your reason in the details box.');
   const a = await store.getApp(req.params.id);
   if (!a || a.userId !== req.user.id) throw new HttpError(404, 'Application not found.');
   if (CLOSED.includes(a.status)) throw bad('This application can no longer be withdrawn.');
   a.status = 'Withdrawn';
   a.withdrawnAt = now();
-  a.history.push({ status: 'Withdrawn', at: a.withdrawnAt, by: 'candidate' });
+  // The reason lives in the history entry so every storage type keeps it.
+  a.history.push({ status: 'Withdrawn', at: a.withdrawnAt, by: 'candidate', reason, ...(note ? { note } : {}) });
   await store.saveApp(a);
   res.json(publicApp(a));
 });
@@ -397,7 +409,7 @@ app.get('/api/admin/candidates', adminOnly, async (req, res) => {
 });
 app.get('/api/admin/candidates/:id', adminOnly, async (req, res) => {
   const u = await findCandidate(req.params.id);
-  res.json({ ...publicUser(u), applications: (await store.listAppsByUser(u.id)).sort(newest) });
+  res.json({ ...publicUser(u), applications: (await store.listAppsByUser(u.id)).sort(newest).map((a) => ({ ...a, withdrawal: withdrawalOf(a) })) });
 });
 app.get('/api/admin/candidates/:id/resume', adminOnly, async (req, res) => sendResume(res, await findCandidate(req.params.id)));
 app.post('/api/admin/candidates/:id/unlock', adminOnly, async (req, res) => {
@@ -413,7 +425,7 @@ app.get('/api/admin/applications', adminOnly, async (req, res) => {
   const byId = new Map(cands.map((u) => [u.id, u]));
   res.json(apps.filter((a) => (!jobId || a.jobId === jobId) && (!status || a.status === status)).sort(newest).map((a) => {
     const u = byId.get(a.userId) || { profile: {} };
-    return { ...a, candidate: { id: u.id, name: u.name, email: u.email, phone: u.profile?.phone, experience: u.profile?.experience, expectedSalary: u.profile?.expectedSalary, hasResume: !!u.resume } };
+    return { ...a, withdrawal: withdrawalOf(a), candidate: { id: u.id, name: u.name, email: u.email, phone: u.profile?.phone, experience: u.profile?.experience, expectedSalary: u.profile?.expectedSalary, hasResume: !!u.resume } };
   }));
 });
 app.patch('/api/admin/applications/:id', adminOnly, async (req, res) => {
@@ -440,7 +452,10 @@ app.get('/api/admin/export/candidates.csv', adminOnly, async (req, res) => {
     'Current company', 'Expected salary (AED/month)', 'Notice period', 'Skills', 'Link', 'Resume uploaded', 'Applications', 'Registered'];
   const rows = cands.sort(newest).map((u) => {
     const p = u.profile || {};
-    const list = apps.filter((a) => a.userId === u.id).map((a) => `${a.title} (${a.status})`).join('; ');
+    const list = apps.filter((a) => a.userId === u.id).map((a) => {
+      const w = withdrawalOf(a);
+      return `${a.title} (${a.status}${w && w.reason ? ': ' + w.reason + (w.note ? ' - ' + w.note : '') : ''})`;
+    }).join('; ');
     return [u.id, u.name, u.email, p.phone, p.dob, p.gender, p.city, p.qualification, p.experience, p.company,
       p.expectedSalary, p.notice, p.skills, p.link, u.resume ? 'Yes' : 'No', list, u.createdAt.slice(0, 10)];
   });
