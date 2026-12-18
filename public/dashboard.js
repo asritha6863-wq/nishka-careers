@@ -2,7 +2,9 @@
   const $ = (s, el = document) => el.querySelector(s);
   const esc = API.esc;
   const FIELDS = ["phone", "dob", "gender", "city", "qualification", "experience", "company", "expectedSalary", "notice", "link", "skills", "about"];
-  const CLOSED = ["Withdrawn", "Hired", "Rejected"];
+  const CLOSED = ["Withdrawn", "Hired", "Rejected", "Not selected", "Offer accepted"];
+  // statuses from HR where the candidate has something to fill in or follow on the candidate page
+  const HR_STEPS = ["Invited", "Details submitted", "Documents needed", "Interview", "Interviews completed", "Offered", "Offer accepted", "On hold"];
 
   let user, JOBS = [], apps = [], cfg = { hrEmail: "" };
   try {
@@ -184,7 +186,8 @@
           <td data-label="Location">${esc(a.location)}</td>
           <td data-label="Applied on">${API.date(a.at)}</td>
           <td data-label="Status"><span class="${API.statusClass(a.status)}">${esc(a.status)}</span></td>
-          <td data-label="Action"><button class="btn-link" data-view="${esc(a.id)}">View</button>${!CLOSED.includes(a.status)
+          <td data-label="Action"><button class="btn-link" data-view="${esc(a.id)}">View</button>${HR_STEPS.includes(a.status)
+            ? ` · <a class="btn-link" href="candidate.html?app=${encodeURIComponent(a.id)}">Open candidate page</a>` : ""}${!CLOSED.includes(a.status)
             ? ` · <button class="btn-link" data-withdraw="${esc(a.id)}" data-title="${esc(a.title)}">Withdraw</button>` : ""}</td></tr>`;
       }).join("")}
       </tbody></table>` : '<p class="muted">You have not applied to any roles yet.</p>';
@@ -231,6 +234,7 @@
   });
 
   $("#aList").addEventListener("click", (e) => {
+    if (e.target.closest("a[href]")) return; // e.g. "Open candidate page"
     const w = e.target.closest("[data-withdraw]");
     if (w) { withdraw(w.dataset.withdraw, w.dataset.title); return; }
     const row = e.target.closest("[data-app]");

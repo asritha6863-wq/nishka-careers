@@ -60,9 +60,15 @@
   document.addEventListener("click", (e) => {
     const a = e.target.closest("[data-auth]"); if (!a) return;
     e.preventDefault();
-    if (me) { location.href = "dashboard.html"; return; }
+    if (me) { location.href = afterLogin(); return; }
     showAuth(a.dataset.auth);
   });
+  // After logging in, go back to the candidate page the invitation e-mail opened (only our own candidate page), else the dashboard
+  function afterLogin() {
+    const next = sessionStorage.getItem("nk_next") || "";
+    sessionStorage.removeItem("nk_next");
+    return /^\/candidate\.html(\?[\w=&%-]*)?$/.test(next) ? next : "dashboard.html";
+  }
   authModal.querySelector(".tabs").addEventListener("click", (e) => { const t = e.target.dataset.tab; if (t) showAuth(t); });
 
   function validate(form) {
@@ -83,7 +89,7 @@
     e.preventDefault();
     submit(loginForm, async () => {
       await API.post("/api/login", { identifier: loginForm.id.value, password: loginForm.password.value });
-      location.href = "dashboard.html";
+      location.href = afterLogin();
     });
   });
   regForm.addEventListener("submit", (e) => {

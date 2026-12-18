@@ -392,3 +392,34 @@ tr.withdrawn td{color:#999}
 .st-not-selected{background:#fdecee;color:#b3263e}
 .hr-msg{font-size:13px;margin-top:6px;line-height:1.5}
 .st-documents-needed{background:#fff4dc;color:#8a6100}
+
+/* candidate page (candidate.html): details, documents, interviews and offer from Nishka One HR */
+.cand-wrap{max-width:920px;margin:36px auto;padding:0 20px}
+.cand-wrap h2{font-family:var(--serif,'Cormorant Garamond',serif);font-size:34px;font-weight:500;margin:0}
+.cand-status{background:#fff;border:1px solid #eadfd8;border-left:4px solid var(--brand);padding:16px 18px;margin:18px 0}
+.cand-status p{margin:8px 0 0;color:var(--muted)}
+.cand-tabs{display:flex;flex-wrap:wrap;gap:8px;margin:22px 0 0}
+.cand-tabs button{background:#fff;border:1px solid #eadfd8;padding:10px 18px;font:400 13px var(--sans);letter-spacing:.1em;text-transform:uppercase;cursor:pointer;color:var(--ink)}
+.cand-tabs button.active{background:var(--brand);border-color:var(--brand);color:#fff}
+.dot-count{display:inline-block;min-width:20px;padding:0 6px;border-radius:10px;background:#fff4dc;color:#8a6100;font-size:12px;letter-spacing:0}
+.cand-card{background:#fff;border:1px solid #eadfd8;padding:28px;margin-top:-1px}
+.cand-card h3{font-family:var(--serif,'Cormorant Garamond',serif);font-size:26px;font-weight:500;margin:0 0 6px}
+.cand-card label.full{display:block;margin-top:14px}
+.cand-card textarea,.cand-upload select,.cand-upload input[type=file]{font:300 15px var(--sans);padding:10px 12px;border:1px solid #ddd0c8;background:#fff;width:100%;box-sizing:border-box}
+.cand-actions{display:flex;flex-wrap:wrap;gap:12px;margin-top:20px}
+.cand-actions .btn{max-width:260px}
+.cand-pending{background:#fff4dc;padding:14px 18px;margin:16px 0;color:#5f4500}
+.cand-pending ul{margin:6px 0 0 18px;padding:0}
+.cand-upload{display:grid;grid-template-columns:1fr 1.4fr auto;gap:10px;margin:16px 0 8px;align-items:center}
+.cand-doc{display:flex;justify-content:space-between;gap:12px;padding:14px 0;border-bottom:1px solid #f0e9e3}
+.cand-doc a{color:var(--brand)}
+.cand-doc-side{display:flex;flex-direction:column;align-items:flex-end;gap:8px}
+.cand-remark{background:#fff7f9;border-left:3px solid var(--brand);padding:8px 10px;margin:8px 0 0}
+.cand-steps{list-style:none;margin:12px 0 0;padding:0}
+.cand-steps li{display:flex;flex-direction:column;padding:12px 0 12px 22px;border-bottom:1px solid #f0e9e3;position:relative}
+.cand-steps li::before{content:"";position:absolute;left:0;top:18px;width:12px;height:12px;border-radius:50%;background:#d9c9ce}
+.cand-steps li.s-done::before{background:#2e7d4f}
+.cand-steps li.s-scheduled::before,.cand-steps li.s-to_schedule::before{background:var(--brand)}
+.cand-ok{color:#2e7d4f;font-weight:400;margin-top:14px}
+.cand-note{background:#fff;border:1px solid #eadfd8;padding:18px;margin:18px 0}
+@media (max-width:700px){.cand-upload{grid-template-columns:1fr}.cand-doc{flex-direction:column}.cand-doc-side{align-items:flex-start}}

@@ -514,6 +514,117 @@ app.post('/api/me/applications', candidateOnly, async (req, res) => {
   await store.insertApp(a);
   res.status(201).json(publicApp(a));
 });
+/* ----- candidate page: details, documents, interviews and offer, handled by Nishka One HR -----
+   The candidate is signed in here, so no e-mailed code is needed: this server asks HR for a private session
+   (POST /api/public/careers/portal-session, with NISHKA_SYNC_KEY) and passes the calls on to HR's candidate portal. */
+const DOC_EXT = { '.pdf': 'application/pdf', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png' };
+const docUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 5 * 1024 * 1024, files: 1, fields: 10 },
+  fileFilter: (req, file, cb) => (DOC_EXT[path.extname(file.originalname).toLowerCase()] ? cb(null, true) : cb(bad('Please upload a PDF, JPG or PNG file.')))
+});
+const portalCache = new Map(); // application id -> { token, session, until }
+
+async function hrPortal(a, user, fresh) {
+  if (!HR_API || !HR_SYNC_KEY) throw new HttpError(503, 'This step is not available right now. Please try again later.');
+  const c = portalCache.get(a.id);
+  if (!fresh && c && c.until > Date.now()) return c;
+  let r;
+  try { r = await hrPost('/api/public/careers/portal-session', { email: user.email, slug: a.jobId }); }
+  catch (_) { throw new HttpError(503, 'We could not open your candidate page just now. Please try again in a minute.'); }
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new HttpError(r.status === 409 || r.status === 404 ? r.status : 503, typeof d.detail === 'string' ? d.detail : 'Your candidate page is not available right now.');
+  const v = { token: d.token, session: d.session, until: Date.now() + Math.max(60, (d.expires_in || 7200) - 300) * 1000 };
+  portalCache.set(a.id, v);
+  return v;
+}
+
+// Calls HR's candidate portal for this application. raw = return the fetch Response (files).
+async function portalCall(a, user, method, sub, { json, form, raw } = {}) {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const p = await hrPortal(a, user, attempt > 0);
+    const headers = { 'X-Portal-Session': p.session };
+    let body;
+    if (json !== undefined) { headers['Content-Type'] = 'application/json'; body = JSON.stringify(json); }
+    if (form) body = form;
+    let r;
+    try { r = await hrFetch(`/api/public/candidate/${encodeURIComponent(p.token)}/${sub}`, { method, headers, body, timeout: 90000 }); }
+    catch (_) { throw new HttpError(503, 'We could not reach HR just now. Please try again in a minute.'); }
+    if ((r.status === 401 || r.status === 404) && attempt === 0) { portalCache.delete(a.id); continue; } // session or token renewed elsewhere
+    if (raw && r.ok) return r;
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new HttpError(r.status >= 500 ? 503 : r.status, typeof d.detail === 'string' ? d.detail : 'Something went wrong. Please try again.');
+    if (method !== 'GET') lastSync.delete(a.id); // the status changes: check HR again next time
+    return d;
+  }
+  throw new HttpError(503, 'Your candidate page is not available right now.');
+}
+
+async function myHrApp(req) {
+  const a = await store.getApp(req.params.id);
+  if (!a || a.userId !== req.user.id) throw new HttpError(404, 'Application not found.');
+  if (a.status === 'Withdrawn') throw bad('You withdrew this application.');
+  if (!(await isHrApp(a))) throw bad('This application does not have an online candidate page.');
+  return a;
+}
+
+const PORTAL_FIELDS = ['phone', 'nationality', 'date_of_birth', 'current_location', 'current_employer', 'notice_period', 'expected_salary', 'passport_number',
+  'passport_expiry', 'visa_status', 'address', 'education', 'work_experience', 'emergency_contact_name', 'emergency_contact_phone', 'languages'];
+
+app.get('/api/me/applications/:id/hr', candidateOnly, async (req, res) => {
+  const a = await myHrApp(req);
+  const me = await portalCall(a, req.user, 'GET', 'me');
+  const p = req.user.profile || {};
+  // what we already know from the careers profile, so the candidate does not type it twice
+  const prefill = { phone: p.phone, date_of_birth: p.dob, current_location: p.city, current_employer: p.company, notice_period: p.notice,
+    expected_salary: p.expectedSalary ? Number(p.expectedSalary) : undefined };
+  res.json({ ...me, application: { ...Object.fromEntries(Object.entries(prefill).filter(([, v]) => v)), ...(me.application || {}) }, appId: a.id, title: a.title });
+});
+app.put('/api/me/applications/:id/hr/application', candidateOnly, async (req, res) => {
+  const a = await myHrApp(req);
+  const b = req.body || {};
+  res.json(await portalCall(a, req.user, 'PUT', 'application', { json: Object.fromEntries(PORTAL_FIELDS.filter((k) => b[k] !== undefined && b[k] !== '').map((k) => [k, b[k]])) }));
+});
+app.post('/api/me/applications/:id/hr/submit', candidateOnly, async (req, res) => {
+  res.json(await portalCall(await myHrApp(req), req.user, 'POST', 'application/submit', { json: {} }));
+});
+app.post('/api/me/applications/:id/hr/documents', candidateOnly, docUpload.single('file'), async (req, res) => {
+  const a = await myHrApp(req);
+  if (!req.file) throw bad('Please choose a file.');
+  const f = new FormData();
+  f.append('doc_type', str((req.body || {}).doc_type, 40));
+  if ((req.body || {}).replaces) f.append('replaces', str(req.body.replaces, 40));
+  f.append('file', new Blob([req.file.buffer], { type: DOC_EXT[path.extname(req.file.originalname).toLowerCase()] }), req.file.originalname.slice(0, 120));
+  res.json(await portalCall(a, req.user, 'POST', 'documents', { form: f }));
+});
+async function passFile(res, r, fallbackName) {
+  res.set('Content-Type', r.headers.get('content-type') || 'application/octet-stream');
+  res.set('Content-Disposition', r.headers.get('content-disposition') || `attachment; filename="${fallbackName}"`);
+  res.set('Cache-Control', 'private, no-store');
+  res.send(Buffer.from(await r.arrayBuffer()));
+}
+app.get('/api/me/applications/:id/hr/documents/:docId', candidateOnly, async (req, res) => {
+  const a = await myHrApp(req);
+  await passFile(res, await portalCall(a, req.user, 'GET', `documents/${encodeURIComponent(str(req.params.docId, 40))}`, { raw: true }), 'document');
+});
+app.get('/api/me/applications/:id/hr/offer/letter', candidateOnly, async (req, res) => {
+  const a = await myHrApp(req);
+  await passFile(res, await portalCall(a, req.user, 'GET', 'offer/letter', { raw: true }), 'Nishka-offer.pdf');
+});
+app.post('/api/me/applications/:id/hr/offer/accept', candidateOnly, async (req, res) => {
+  res.json(await portalCall(await myHrApp(req), req.user, 'POST', 'offer/accept', { json: {} }));
+});
+app.post('/api/me/applications/:id/hr/offer/decline', candidateOnly, async (req, res) => {
+  res.json(await portalCall(await myHrApp(req), req.user, 'POST', 'offer/decline', { json: { reason: str((req.body || {}).reason, 500) } }));
+});
+app.post('/api/me/applications/:id/hr/offer/signed', candidateOnly, docUpload.single('file'), async (req, res) => {
+  const a = await myHrApp(req);
+  if (!req.file) throw bad('Please choose a file.');
+  const f = new FormData();
+  f.append('file', new Blob([req.file.buffer], { type: DOC_EXT[path.extname(req.file.originalname).toLowerCase()] }), req.file.originalname.slice(0, 120));
+  res.json(await portalCall(a, req.user, 'POST', 'offer/signed', { form: f }));
+});
+
 app.post('/api/me/applications/:id/withdraw', candidateOnly, async (req, res) => {
   const b = req.body || {};
   const reason = str(b.reason, 60), note = str(b.note, 500);
