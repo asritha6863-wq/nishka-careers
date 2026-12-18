@@ -267,7 +267,7 @@
       <h3 class="cand-name" id="appTitle">${esc(a.title)}</h3>
       <div class="tags"><span class="tag">${esc(a.dept || j.dept || "")}</span><span class="tag">${esc(a.location)}</span>${j.type ? `<span class="tag">${esc(j.type)}</span>` : ""}${j.exp ? `<span class="tag">${esc(j.exp)}</span>` : ""}</div>
       <dl class="details">
-        <div><dt>Status</dt><dd><span class="${API.statusClass(a.status)}">${esc(a.status)}</span></dd></div>
+        <div><dt>Status</dt><dd><span class="${API.statusClass(a.status)}">${esc(a.status)}</span>${a.hrMessage ? `<div class="muted hr-msg">${esc(a.hrMessage)}</div>` : ""}</dd></div>
         <div><dt>Applied on</dt><dd>${API.date(a.at)}</dd></div>
         <div><dt>Expected salary</dt><dd>${s.expectedSalary ? API.aed(s.expectedSalary) + " / month" : "—"}</dd></div>
         <div><dt>Experience</dt><dd>${esc(s.experience) || "—"}</dd></div>

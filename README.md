@@ -1,6 +1,7 @@
-﻿# Nishka Careers Portal
+# Nishka Careers Portal
 Use a Node.js host (for example Render) with a hosted MySQL or MongoDB Atlas database, and set `NODE_ENV=production` plus the settings above as environment variables.
 | `NISHKA_HR_API` | Address of the Nishka One backend. When set, the site lists the jobs HR publishes there and sends each application (with the CV) to HR. Leave out to use `jobs.json`. |
+| `NISHKA_SYNC_KEY` | Shared key with the Nishka One backend (`CAREERS_SYNC_KEY` there). When set, each candidate sees the live status HR sets (Shortlisted, Invited, Interview, Offered, On hold, Not selected...) and a withdrawal here also withdraws the application in HR. Applications handled in HR cannot have their status changed in this admin panel. |
 # Nishka Careers Portal
 
 Candidate portal (register, login, profile, apply, withdraw) and admin panel (view candidates, download resumes, change application status, export CSV).

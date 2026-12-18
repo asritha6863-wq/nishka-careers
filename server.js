@@ -17,7 +17,13 @@ const COOKIE = 'nk_sid';
 const SESSION_MS = 7 * 24 * 60 * 60 * 1000;
 
 const STATUSES = ['Submitted', 'Under review', 'Shortlisted', 'Interview', 'Offered', 'Hired', 'Rejected'];
-const CLOSED = ['Withdrawn', 'Hired', 'Rejected']; // candidate cannot withdraw these
+// Statuses that come from the Nishka One HR module for applications sent there (see syncFromHr)
+const HR_STATUS = {
+  under_review: 'Under review', shortlisted: 'Shortlisted', invited: 'Invited', details_submitted: 'Details submitted', interview: 'Interview',
+  interviews_done: 'Interviews completed', offer: 'Offered', offer_accepted: 'Offer accepted', hired: 'Hired', on_hold: 'On hold',
+  not_selected: 'Not selected', withdrawn: 'Withdrawn'
+};
+const CLOSED = ['Withdrawn', 'Hired', 'Rejected', 'Not selected', 'Offer accepted']; // candidate cannot withdraw these
 const REQUIRED = ['phone', 'dob', 'gender', 'city', 'qualification', 'experience', 'skills', 'expectedSalary'];
 const OPTIONS = {
   gender: ['Female', 'Male', 'Other', 'Prefer not to say'],
@@ -86,6 +92,62 @@ async function getJobs() {
   return hrCache.jobs;
 }
 
+/* Live status from HR. Needs NISHKA_SYNC_KEY (the same value as CAREERS_SYNC_KEY on the Nishka One backend).
+   HR returns only the candidate-facing status and message, never internal notes or scores. */
+const HR_SYNC_KEY = String(process.env.NISHKA_SYNC_KEY || '').trim();
+const SYNC_MS = 30 * 1000;
+const lastSync = new Map(); // application id -> time of the last check
+
+async function hrPost(pathname, body) {
+  return hrFetch(pathname, { method: 'POST', body: JSON.stringify(body), timeout: 30000,
+    headers: { 'Content-Type': 'application/json', 'X-Careers-Key': HR_SYNC_KEY } });
+}
+
+// An application is handled in HR when it was sent there, or (for older records) when its job comes from HR.
+async function isHrApp(a) {
+  if (a.sentToHr) return true;
+  if (!HR_API) return false;
+  return (await getJobs()).some((j) => j.hrSlug && j.id === a.jobId);
+}
+
+async function syncFromHr(apps, { force = false } = {}) {
+  if (!HR_API || !HR_SYNC_KEY) return;
+  const hrSlugs = new Set((await getJobs()).filter((j) => j.hrSlug).map((j) => j.id));
+  const due = apps.filter((a) => (a.sentToHr || hrSlugs.has(a.jobId)) && a.status !== 'Withdrawn' && (force || Date.now() - (lastSync.get(a.id) || 0) > SYNC_MS));
+  if (!due.length) return;
+  const emails = new Map();
+  for (const a of due) {
+    if (!emails.has(a.userId)) emails.set(a.userId, ((await store.getUserById(a.userId)) || {}).email || '');
+  }
+  for (let i = 0; i < due.length; i += 200) {
+    const part = due.slice(i, i + 200);
+    let items = [];
+    try {
+      const r = await hrPost('/api/public/careers/status', { items: part.map((a) => ({ email: emails.get(a.userId), slug: a.jobId })) });
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      items = (await r.json()).items || [];
+    } catch (e) { console.warn('[careers] status sync failed:', e.message); return; }
+    for (let k = 0; k < part.length; k++) {
+      const a = part[k], s = items[k];
+      lastSync.set(a.id, Date.now());
+      if (!s || !s.found || !HR_STATUS[s.code]) continue;
+      const label = HR_STATUS[s.code];
+      if (label === a.status && s.message === a.hrMessage && a.sentToHr) continue;
+      if (label !== a.status) a.history.push({ status: label, at: now(), by: 'hr' });
+      a.sentToHr = a.sentToHr || a.at;
+      a.status = label;
+      a.hrMessage = s.message || '';
+      a.updatedAt = now();
+      await store.saveApp(a);
+    }
+  }
+}
+
+// every two minutes, so the admin panel is up to date too
+if (HR_API && HR_SYNC_KEY) {
+  setInterval(() => { if (store) store.listApps().then((apps) => syncFromHr(apps)).catch((e) => console.warn('[careers] sync:', e.message)); }, 120 * 1000).unref();
+}
+
 // Sends the application with the candidate's CV to HR. Returns nothing on success; throws an HttpError the candidate can read.
 async function sendToHr(job, user, clientIp) {
   if (!user.resume) throw bad('Please upload your resume first.');
@@ -97,6 +159,11 @@ async function sendToHr(job, user, clientIp) {
   form.append('full_name', user.name || '');
   form.append('email', user.email || '');
   form.append('consent', 'yes');
+  form.append('source', 'careers_site');
+  const p = user.profile || {};
+  for (const [k, v] of [['phone', p.phone], ['city', p.city], ['experience', p.experience], ['expected_salary', p.expectedSalary], ['notice_period', p.notice]]) {
+    if (v) form.append(k, String(v));
+  }
   form.append('cv', new Blob([buf], { type: RESUME_EXT[ext] }), user.resume.originalName);
   let r;
   try {
@@ -407,11 +474,14 @@ app.put('/api/me/profile', candidateOnly, upload.single('resume'), async (req, r
 });
 
 app.get('/api/me/applications', candidateOnly, async (req, res) => {
-  res.json((await store.listAppsByUser(req.user.id)).sort(newest).map(publicApp));
+  const apps = await store.listAppsByUser(req.user.id);
+  await syncFromHr(apps).catch(() => {}); // the latest status from HR; on a problem the last known status is shown
+  res.json(apps.sort(newest).map(publicApp));
 });
 app.get('/api/me/applications/:id', candidateOnly, async (req, res) => {
   const a = await store.getApp(req.params.id);
   if (!a || a.userId !== req.user.id) throw new HttpError(404, 'Application not found.');
+  await syncFromHr([a]).catch(() => {});
   const p = req.user.profile || {};
   // Older applications have no snapshot; fall back to the current profile.
   const snapshot = a.snapshot || { expectedSalary: p.expectedSalary, experience: p.experience, notice: p.notice, resume: req.user.resume || null };
@@ -452,6 +522,16 @@ app.post('/api/me/applications/:id/withdraw', candidateOnly, async (req, res) =>
   const a = await store.getApp(req.params.id);
   if (!a || a.userId !== req.user.id) throw new HttpError(404, 'Application not found.');
   if (CLOSED.includes(a.status)) throw bad('This application can no longer be withdrawn.');
+  if (HR_API && HR_SYNC_KEY && (await isHrApp(a))) {
+    // HR must know first, otherwise the next status check would bring the application back
+    let r;
+    try { r = await hrPost('/api/public/careers/withdraw', { email: req.user.email, slug: a.jobId, reason: note ? `${reason}: ${note}` : reason }); }
+    catch (e) { throw new HttpError(503, 'We could not withdraw your application just now. Please try again in a minute.'); }
+    if (!r.ok && r.status !== 404) {
+      let msg = ''; try { msg = (await r.json()).detail || ''; } catch (_) { /* not JSON */ }
+      throw new HttpError(r.status === 409 ? 409 : 503, msg || 'We could not withdraw your application just now. Please try again.');
+    }
+  }
   a.status = 'Withdrawn';
   a.withdrawnAt = now();
   // The reason lives in the history entry so every storage type keeps it.
@@ -522,6 +602,7 @@ app.patch('/api/admin/applications/:id', adminOnly, async (req, res) => {
   const a = await store.getApp(req.params.id);
   if (!a) throw new HttpError(404, 'Application not found.');
   const status = str((req.body || {}).status, 30);
+  if (await isHrApp(a)) throw bad('This application is handled in Nishka One HR. Its status updates here automatically.');
   if (!STATUSES.includes(status)) throw bad('Invalid status.');
   if (a.status === 'Withdrawn') throw bad('The candidate has withdrawn this application.');
   a.status = status;

@@ -155,6 +155,7 @@ async function mysqlStore() {
   }
   await addColumn('users', 'extra', 'JSON NULL');
   await addColumn('applications', 'snapshot', 'JSON NULL');
+  await addColumn('applications', 'extra', 'JSON NULL'); // link to Nishka One HR: sentToHr, hrMessage
 
   const parse = (v) => (v == null ? null : typeof v === 'string' ? JSON.parse(v) : v);
   const toUser = (r) => {
@@ -174,13 +175,17 @@ async function mysqlStore() {
     if (r.updated_at) a.updatedAt = r.updated_at;
     const snap = parse(r.snapshot);
     if (snap) a.snapshot = snap;
+    const ax = parse(r.extra);
+    if (ax && ax.sentToHr) a.sentToHr = ax.sentToHr;
+    if (ax && ax.hrMessage) a.hrMessage = ax.hrMessage;
     return a;
   };
   const userVals = (u) => [u.id, u.role, u.name, u.email, u.hash, u.createdAt, u.updatedAt || null,
     u.profile ? JSON.stringify(u.profile) : null, u.resume ? JSON.stringify(u.resume) : null,
     typeof u.locked === 'boolean' ? JSON.stringify({ locked: u.locked }) : null];
   const appVals = (a) => [a.id, a.userId, a.jobId, a.title, a.dept || null, a.location || null, a.at, a.status,
-    a.withdrawnAt || null, a.updatedAt || null, JSON.stringify(a.history || []), a.snapshot ? JSON.stringify(a.snapshot) : null];
+    a.withdrawnAt || null, a.updatedAt || null, JSON.stringify(a.history || []), a.snapshot ? JSON.stringify(a.snapshot) : null,
+    a.sentToHr || a.hrMessage ? JSON.stringify({ sentToHr: a.sentToHr || null, hrMessage: a.hrMessage || '' }) : null];
   const one = async (sql, params) => { const [rows] = await pool.query(sql, params); return rows[0] || null; };
 
   return {
@@ -215,10 +220,10 @@ async function mysqlStore() {
     async listAppsByUser(userId) { const [rows] = await pool.query('SELECT * FROM applications WHERE user_id = ?', [userId]); return rows.map(toApp); },
     async getApp(id) { return toApp(await one('SELECT * FROM applications WHERE id = ?', [id])); },
     async insertApp(a) {
-      await pool.query('INSERT INTO applications (id, user_id, job_id, title, dept, location, applied_at, status, withdrawn_at, updated_at, history, snapshot) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)', appVals(a));
+      await pool.query('INSERT INTO applications (id, user_id, job_id, title, dept, location, applied_at, status, withdrawn_at, updated_at, history, snapshot, extra) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)', appVals(a));
     },
     async saveApp(a) {
-      await pool.query('UPDATE applications SET user_id=?, job_id=?, title=?, dept=?, location=?, applied_at=?, status=?, withdrawn_at=?, updated_at=?, history=?, snapshot=? WHERE id=?',
+      await pool.query('UPDATE applications SET user_id=?, job_id=?, title=?, dept=?, location=?, applied_at=?, status=?, withdrawn_at=?, updated_at=?, history=?, snapshot=?, extra=? WHERE id=?',
         [...appVals(a).slice(1), a.id]);
     },
     async addSession(s) {
