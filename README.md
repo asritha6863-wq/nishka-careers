@@ -1,3 +1,6 @@
+﻿# Nishka Careers Portal
+Use a Node.js host (for example Render) with a hosted MySQL or MongoDB Atlas database, and set `NODE_ENV=production` plus the settings above as environment variables.
+| `NISHKA_HR_API` | Address of the Nishka One backend. When set, the site lists the jobs HR publishes there and sends each application (with the CV) to HR. Leave out to use `jobs.json`. |
 # Nishka Careers Portal
 
 Candidate portal (register, login, profile, apply, withdraw) and admin panel (view candidates, download resumes, change application status, export CSV).
@@ -30,6 +33,7 @@ Currently MySQL, database `nishka_careers`, tables `users`, `applications`, `res
 Resumes are stored in the `resumes` table. Back up this database regularly.
 
 ## Editing jobs
+With `NISHKA_HR_API` set, jobs come from HR: HR publishes them in Nishka One (HR → Jobs → Publish to careers) and they show here within a minute. CVs must be PDF or DOCX. Without the setting:
 
 Edit `jobs.json`. Changes show immediately; no restart needed.
 

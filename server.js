@@ -29,6 +29,91 @@ const OPTIONS = {
 let store; // set at startup
 const readJobs = () => JSON.parse(fs.readFileSync(JOBS_FILE, 'utf8'));
 
+/* ---------------- jobs from the Nishka One HR module ----------------
+   Set NISHKA_HR_API (e.g. https://nishka-test.onrender.com) and the site lists the jobs HR publishes there
+   (GET /api/public/careers/jobs) instead of jobs.json. Applications are forwarded to HR with the candidate's CV
+   (POST /api/public/careers/apply/{slug}), so HR sees them under Candidates. Without the setting, jobs.json is used as before. */
+const HR_API = String(process.env.NISHKA_HR_API || '').trim().replace(/\/+$/, '');
+const HR_CACHE_MS = 60 * 1000;
+let hrCache = { at: 0, jobs: [] };
+
+function hrToJob(card, detail) {
+  const req = (detail && detail.requirements) || {};
+  const text = String((detail && detail.description) || card.summary || '');
+  const lines = text.split(/\r?\n|(?<=\.)\s+(?=[A-Z])/).map((s) => s.replace(/^[-•*\d.)\s]+/, '').trim()).filter((s) => s.length > 2).slice(0, 12);
+  const langs = (req.languages || card.languages || []).filter(Boolean);
+  const openings = Number(card.openings) || 1;
+  return {
+    id: card.slug,
+    hrSlug: card.slug,
+    title: card.title,
+    dept: card.department || '',
+    location: card.location || 'UAE',
+    type: openings > 1 ? `${openings} openings` : '1 opening',
+    exp: card.min_years ? `${card.min_years}+ years` : (req.experience || 'Any experience'),
+    posted: String(card.posted_at || '').slice(0, 10),
+    summary: card.summary || '',
+    responsibilities: lines,
+    requirements: [req.education, req.experience, ...(req.technical_skills || []), ...(req.soft_skills || []),
+      langs.length ? `Languages: ${langs.join(', ')}` : ''].map((s) => String(s || '').trim()).filter(Boolean)
+  };
+}
+
+async function hrFetch(pathname, init = {}) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), init.timeout || 20000);
+  try { return await fetch(HR_API + pathname, { ...init, signal: ctrl.signal }); } finally { clearTimeout(timer); }
+}
+
+async function getJobs() {
+  if (!HR_API) return readJobs();
+  if (Date.now() - hrCache.at < HR_CACHE_MS) return hrCache.jobs;
+  try {
+    const r = await hrFetch('/api/public/careers/jobs', { timeout: 60000 }); // the free host may need a minute to wake up
+    if (!r.ok) throw new Error(`HR jobs list: HTTP ${r.status}`);
+    const cards = (await r.json()).items || [];
+    const jobs = await Promise.all(cards.map(async (c) => {
+      try {
+        const d = await hrFetch(`/api/public/careers/jobs/${encodeURIComponent(c.slug)}`);
+        return hrToJob(c, d.ok ? await d.json() : null);
+      } catch (_) { return hrToJob(c, null); }
+    }));
+    hrCache = { at: Date.now(), jobs };
+  } catch (e) {
+    console.warn('[careers] could not load jobs from HR:', e.message, '- showing the last list');
+    hrCache.at = Date.now() - HR_CACHE_MS + 15000; // try again in 15 seconds
+  }
+  return hrCache.jobs;
+}
+
+// Sends the application with the candidate's CV to HR. Returns nothing on success; throws an HttpError the candidate can read.
+async function sendToHr(job, user, clientIp) {
+  if (!user.resume) throw bad('Please upload your resume first.');
+  const ext = path.extname(user.resume.originalName).toLowerCase();
+  if (!['.pdf', '.docx'].includes(ext)) throw bad('Please upload your resume as a PDF or DOCX file (Word .doc files are not accepted for this role).');
+  const buf = await store.getResume(user.resume.file);
+  if (!buf) throw bad('Your resume file is missing. Please upload it again in your profile.');
+  const form = new FormData();
+  form.append('full_name', user.name || '');
+  form.append('email', user.email || '');
+  form.append('consent', 'yes');
+  form.append('cv', new Blob([buf], { type: RESUME_EXT[ext] }), user.resume.originalName);
+  let r;
+  try {
+    // The candidate's own address, so HR's limit of applications per address counts each candidate, not this server.
+    r = await hrFetch(`/api/public/careers/apply/${encodeURIComponent(job.hrSlug)}`, { method: 'POST', body: form, timeout: 60000, headers: clientIp ? { 'X-Forwarded-For': clientIp } : {} });
+  } catch (e) {
+    console.warn('[careers] HR apply failed:', e.message);
+    throw new HttpError(503, 'We could not send your application just now. Please try again in a minute.');
+  }
+  if (r.ok || r.status === 409) return; // 409: HR already has this email for this job
+  let msg = '';
+  try { msg = (await r.json()).detail || ''; } catch (_) { /* not JSON */ }
+  if (r.status === 404) { hrCache.at = 0; throw new HttpError(404, 'This role is no longer open.'); }
+  if (r.status === 429) throw new HttpError(429, 'Too many applications from your connection. Please try again later.');
+  throw new HttpError(r.status >= 500 ? 503 : 400, typeof msg === 'string' && msg ? msg : 'HR could not accept the application. Please try again.');
+}
+
 /* ---------------- helpers ---------------- */
 const now = () => new Date().toISOString();
 const sha = (s) => crypto.createHash('sha256').update(s).digest('hex');
@@ -179,7 +264,9 @@ app.use('/api', (req, res, next) => {
 app.use(express.static(path.join(__dirname, 'public'), { extensions: ['html'] }));
 
 /* ----- public ----- */
-app.get('/api/jobs', (req, res) => res.json(readJobs()));
+app.get('/api/jobs', async (req, res) => res.json((await getJobs()).map(({ hrSlug, ...j }) => j)));
+// Apply links that HR copies (CAREERS_SITE_URL/apply/<slug>) open the job on the home page.
+app.get('/apply/:slug', (req, res) => res.redirect(302, '/?job=' + encodeURIComponent(str(req.params.slug, 80))));
 app.get('/api/config', (req, res) => res.json({ hrEmail: process.env.HR_EMAIL || 'careers@nishka.example', passwordResetByEmail: mailEnabled, withdrawReasons: WITHDRAW_REASONS }));
 
 /* ----- forgot / reset password (candidates) ----- */
@@ -328,7 +415,8 @@ app.get('/api/me/applications/:id', candidateOnly, async (req, res) => {
   const p = req.user.profile || {};
   // Older applications have no snapshot; fall back to the current profile.
   const snapshot = a.snapshot || { expectedSalary: p.expectedSalary, experience: p.experience, notice: p.notice, resume: req.user.resume || null };
-  res.json({ ...publicApp({ ...a, snapshot }), job: readJobs().find((j) => j.id === a.jobId) || null, canWithdraw: !CLOSED.includes(a.status) });
+  const job = (await getJobs()).find((j) => j.id === a.jobId);
+  res.json({ ...publicApp({ ...a, snapshot }), job: job ? (({ hrSlug, ...j }) => j)(job) : null, canWithdraw: !CLOSED.includes(a.status) });
 });
 app.get('/api/me/applications/:id/resume', candidateOnly, async (req, res) => {
   const a = await store.getApp(req.params.id);
@@ -337,16 +425,18 @@ app.get('/api/me/applications/:id/resume', candidateOnly, async (req, res) => {
 });
 app.post('/api/me/applications', candidateOnly, async (req, res) => {
   const jobId = str((req.body || {}).jobId, 60);
-  const job = readJobs().find((j) => j.id === jobId);
+  const job = (await getJobs()).find((j) => j.id === jobId);
   if (!job) throw new HttpError(404, 'This role is no longer open.');
   if (!completeness(req.user).complete) throw bad('Please complete your profile before applying.');
   const mine = await store.listAppsByUser(req.user.id);
   if (mine.some((a) => a.jobId === jobId && a.status !== 'Withdrawn')) throw new HttpError(409, 'You have already applied for this role.');
+  if (job.hrSlug) await sendToHr(job, req.user, req.ip);   // HR must have it before we confirm to the candidate
   const t = now();
   const p = req.user.profile || {};
   const r = req.user.resume;
   const a = {
     id: crypto.randomUUID(), userId: req.user.id, jobId, title: job.title, dept: job.dept, location: job.location, at: t, status: 'Submitted',
+    ...(job.hrSlug ? { sentToHr: t } : {}),
     history: [{ status: 'Submitted', at: t }],
     // What the candidate submitted with this application
     snapshot: { expectedSalary: p.expectedSalary, experience: p.experience, notice: p.notice, resume: r ? { file: r.file, originalName: r.originalName } : null }

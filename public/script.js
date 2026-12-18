@@ -183,4 +183,12 @@
     if (!me) { closeModals(); showAuth("login"); return; }
     location.href = "dashboard.html";
   });
+  // A shared apply link (/apply/<id> → /?job=<id>) opens that job straight away
+  const wanted = qs.get("job");
+  if (wanted) {
+    history.replaceState(null, "", location.pathname);
+    const card = [...document.querySelectorAll("#jobs .job")].find((c) => c.dataset.id === wanted);
+    if (card) card.click();
+    else if (JOBS.length) alert("This position is no longer open. Please look at our other openings.");
+  }
 })();
