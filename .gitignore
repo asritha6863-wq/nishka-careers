@@ -4,3 +4,5 @@ uploads/
 .env
 render.env
 ca.pem
+*.log
+.env.backup*
