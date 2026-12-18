@@ -19,7 +19,7 @@ const SESSION_MS = 7 * 24 * 60 * 60 * 1000;
 const STATUSES = ['Submitted', 'Under review', 'Shortlisted', 'Interview', 'Offered', 'Hired', 'Rejected'];
 // Statuses that come from the Nishka One HR module for applications sent there (see syncFromHr)
 const HR_STATUS = {
-  under_review: 'Under review', shortlisted: 'Shortlisted', invited: 'Invited', details_submitted: 'Details submitted', interview: 'Interview',
+  under_review: 'Under review', shortlisted: 'Shortlisted', invited: 'Invited', details_submitted: 'Details submitted', documents_pending: 'Documents needed', interview: 'Interview',
   interviews_done: 'Interviews completed', offer: 'Offered', offer_accepted: 'Offer accepted', hired: 'Hired', on_hold: 'On hold',
   not_selected: 'Not selected', withdrawn: 'Withdrawn'
 };
