@@ -433,3 +433,18 @@ tr.withdrawn td{color:#999}
 .msg-form{display:flex;flex-direction:column;gap:10px;margin-top:8px}
 .msg-form textarea{width:100%;padding:12px;border:1px solid #e3d6cf;font:inherit;resize:vertical}
 .msg-form .btn{align-self:flex-end}
+
+/* interview details: tap a scheduled interview */
+.cand-steps li.s-click{cursor:pointer}
+.cand-steps li.s-click:hover strong,.cand-steps li.s-click:focus strong{color:#c0405f}
+.cand-steps .s-more{display:block;font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:#c0405f;margin-top:4px}
+.step-detail{cursor:default;margin:12px 0 4px;padding:16px 18px;background:#faf6f3;border:1px solid #eadfd8}
+.step-detail .details{margin:0 0 8px}
+.company-box{margin-top:14px;padding-top:12px;border-top:1px solid #eadfd8;display:flex;flex-direction:column;gap:4px;line-height:1.5}
+.company-box a{color:#c0405f}
+/* "Submitted successfully" window */
+.done-overlay{position:fixed;inset:0;background:rgba(40,16,24,.45);display:flex;align-items:center;justify-content:center;z-index:1000;padding:20px}
+.done-box{background:#fff;max-width:420px;width:100%;padding:32px 28px;text-align:center;box-shadow:0 20px 60px rgba(0,0,0,.25)}
+.done-box h3{font-family:var(--serif,'Cormorant Garamond',serif);font-size:28px;font-weight:500;margin:8px 0}
+.done-box p{color:#6f5a60;line-height:1.6;margin:0 0 20px}
+.done-tick{width:56px;height:56px;border-radius:50%;background:#2e7d32;color:#fff;font-size:30px;line-height:56px;margin:0 auto}

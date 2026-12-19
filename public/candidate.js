@@ -124,12 +124,54 @@
         : '<p class="muted">Nothing uploaded yet.</p>'}`;
   }
 
+  let openStep = null;   // the interview whose details are open
   function interviews() {
     const steps = data.interviews || [];
     if (!steps.length) return '<h3>Interview steps</h3><p class="muted">HR will set up your interviews after checking your details and documents.</p>';
     const txt = (i) => (i.status === "done" ? "Completed" : i.status === "skipped" ? "Not needed" : i.status === "scheduled"
-      ? `${when(i.at)} · ${String(i.mode || "").replace("_", " ")}${i.place ? " · " + esc(i.place) : ""}` : i.status === "to_schedule" ? "HR will confirm the time" : "Comes later");
-    return `<h3>Interview steps</h3><ol class="cand-steps">${steps.map((i) => `<li class="s-${esc(i.status)}"><strong>${esc(i.label)}</strong><span class="muted">${txt(i)}</span></li>`).join("")}</ol>`;
+      ? `${when(i.at)} · ${esc(MODE[i.mode] || String(i.mode || "").replace("_", " "))}` : i.status === "to_schedule" ? "HR will confirm the time" : "Comes later");
+    return `<h3>Interview steps</h3><p class="muted">Tap a scheduled interview to see where to go and whom to ask for.</p>
+      <ol class="cand-steps">${steps.map((i) => {
+        const can = i.status === "scheduled", open = can && openStep === i.seq;
+        return `<li class="s-${esc(i.status)}${can ? " s-click" : ""}${open ? " s-open" : ""}" ${can ? `data-step="${i.seq}" role="button" tabindex="0" aria-expanded="${open}"` : ""}>
+          <strong>${esc(i.label)}</strong><span class="muted">${txt(i)}</span>${can ? `<span class="s-more">${open ? "Hide details ▴" : "View details ▾"}</span>` : ""}
+          ${open ? stepDetails(i) : ""}</li>`;
+      }).join("")}</ol>`;
+  }
+  const MODE = { in_person: "In person", video: "Video call", phone: "Phone call" };
+  function stepDetails(i) {
+    const co = data.company || {};
+    const inPerson = i.mode === "in_person";
+    const map = inPerson ? i.map_url || co.map_url || (i.place ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(i.place)}` : "") : "";
+    const link = !inPerson && /^https?:\/\//i.test(i.place || "") ? i.place : "";
+    const row = (k, v) => (v ? `<div><dt>${esc(k)}</dt><dd>${v}</dd></div>` : "");
+    return `<div class="step-detail" data-nostep>
+      <dl class="details">
+        ${row("Date and time", esc(when(i.at)))}
+        ${row("How", esc(MODE[i.mode] || i.mode || ""))}
+        ${row(inPerson ? "Location" : i.mode === "video" ? "Video link" : "Phone", link ? `<a href="${esc(link)}" target="_blank" rel="noopener">${esc(link)}</a>` : esc(i.place || "HR will confirm"))}
+        ${row("Ask for", esc([i.contact_name, i.contact_phone].filter(Boolean).join(" · ")))}
+        ${row("Please note", esc(i.directions || ""))}
+      </dl>
+      ${map || link ? `<p class="cand-actions">${map ? `<a class="btn btn-solid" href="${esc(map)}" target="_blank" rel="noopener">Open in Google Maps</a>` : ""}${link ? `<a class="btn btn-solid" href="${esc(link)}" target="_blank" rel="noopener">Join the call</a>` : ""}</p>` : ""}
+      <div class="company-box"><strong>${esc(co.name || "Nishka Jewellery")}</strong>
+        ${co.address ? `<div>${esc(co.address)}</div>` : ""}${co.phone ? `<div>Phone: <a href="tel:${esc(co.phone.replace(/\s+/g, ""))}">${esc(co.phone)}</a></div>` : ""}
+        ${co.website ? `<div><a href="${esc(co.website)}" target="_blank" rel="noopener">${esc(co.website.replace(/^https?:\/\//, ""))}</a></div>` : ""}
+        <div class="muted">Please arrive 10 minutes early and bring your passport or Emirates ID. Questions? Use the Messages tab.</div></div>
+    </div>`;
+  }
+
+  // a clear confirmation after the candidate sends something important
+  function showDone(title, text) {
+    const d = document.createElement("div");
+    d.className = "done-overlay";
+    d.innerHTML = `<div class="done-box" role="dialog" aria-modal="true" aria-labelledby="doneT"><div class="done-tick" aria-hidden="true">✓</div>
+      <h3 id="doneT">${esc(title)}</h3><p>${esc(text)}</p><button class="btn btn-solid" type="button">OK</button></div>`;
+    const close = () => d.remove();
+    d.addEventListener("click", (e) => { if (e.target === d || e.target.tagName === "BUTTON") close(); });
+    document.addEventListener("keydown", function esc1(e) { if (e.key === "Escape") { close(); document.removeEventListener("keydown", esc1); } });
+    document.body.appendChild(d);
+    d.querySelector("button").focus();
   }
 
   function offer() {
@@ -148,8 +190,8 @@
 
   // ---------- actions
   const base = () => `/api/me/applications/${encodeURIComponent(app.id)}/hr`;
-  async function act(fn, ok, nextTab) {
-    try { await fn(); if (nextTab) tab = nextTab; await load(); if (ok) toast(ok); } catch (ex) { toast(ex.message, true); }
+  async function act(fn, ok, nextTab) {   // resolves true when the step worked
+    try { await fn(); if (nextTab) tab = nextTab; await load(); if (ok) toast(ok); return true; } catch (ex) { toast(ex.message, true); return false; }
   }
   const sendFile = (url, file, extra = {}) => { const f = new FormData(); Object.entries(extra).forEach(([k, v]) => f.append(k, v)); f.append("file", file); return API.post(url, f); };
 
@@ -157,12 +199,20 @@
     const t = e.target.closest("[data-tab]");
     if (t) { tab = t.dataset.tab; render(); return; }
     if (e.target.id === "dSave") act(() => API.put(`${base()}/application`, formBody()), "Saved.");
-    if (e.target.id === "dSend") act(async () => { await API.put(`${base()}/application`, formBody()); await API.post(`${base()}/submit`); }, "Thank you. Your details were sent to HR.", "documents");
-    if (e.target.id === "oAccept" && confirm("Accept this offer?")) act(() => API.post(`${base()}/offer/accept`), "Thank you for accepting! HR will confirm your joining.");
+    const step = e.target.closest("[data-step]");
+    if (step && !e.target.closest("[data-nostep]")) { const n = Number(step.dataset.step); openStep = openStep === n ? null : n; render(); return; }
+    if (e.target.id === "dSend") act(async () => { await API.put(`${base()}/application`, formBody()); await API.post(`${base()}/submit`); }, null, "documents")
+      .then((ok) => ok && showDone("Submitted successfully", "Thank you. HR has received your details and documents and will check them. You will see the next step here on this page."));
+    if (e.target.id === "oAccept" && confirm("Accept this offer?")) act(() => API.post(`${base()}/offer/accept`), null)
+      .then((ok) => ok && showDone("Offer accepted", "Thank you for accepting. HR will confirm your joining date here on this page."));
     if (e.target.id === "oDecline") {
       const reason = prompt("We are sorry to hear that. Please tell us briefly why:");
       if (reason && reason.trim().length >= 3) act(() => API.post(`${base()}/offer/decline`, { reason: reason.trim() }), "Thank you for letting us know.");
     }
+  });
+  document.addEventListener("keydown", (e) => {
+    const step = (e.key === "Enter" || e.key === " ") && e.target.closest && e.target.closest("[data-step]");
+    if (step && e.target === step) { e.preventDefault(); step.click(); }
   });
   document.addEventListener("submit", (e) => {
     if (e.target.id === "mForm") {
