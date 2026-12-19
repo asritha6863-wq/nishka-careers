@@ -624,6 +624,17 @@ app.post('/api/me/applications/:id/hr/offer/signed', candidateOnly, docUpload.si
   f.append('file', new Blob([req.file.buffer], { type: DOC_EXT[path.extname(req.file.originalname).toLowerCase()] }), req.file.originalname.slice(0, 120));
   res.json(await portalCall(a, req.user, 'POST', 'offer/signed', { form: f }));
 });
+// Messages with HR (shown in Nishka One on the candidate's screen; nothing is e-mailed).
+app.post('/api/me/applications/:id/hr/messages', candidateOnly, async (req, res) => {
+  const a = await myHrApp(req);
+  const text = str((req.body || {}).text, 2000);
+  if (text.length < 2) throw bad('Please write your message first.');
+  res.json(await portalCall(a, req.user, 'POST', 'messages', { json: { text } }));
+});
+app.post('/api/me/applications/:id/hr/messages/read', candidateOnly, async (req, res) => {
+  const a = await myHrApp(req);
+  res.json(await portalCall(a, req.user, 'POST', 'messages/read', { json: {} }));
+});
 
 app.post('/api/me/applications/:id/withdraw', candidateOnly, async (req, res) => {
   const b = req.body || {};

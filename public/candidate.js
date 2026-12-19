@@ -47,11 +47,28 @@
     const box = $("#cStatus");
     box.hidden = !st.label;
     box.innerHTML = `<span class="${API.statusClass(st.label)}">${esc(st.label)}</span><p>${esc(st.message || "")}</p>`;
-    const tabs = [["details", "My details"], ["documents", "Documents"], ["interviews", "Interviews"]].concat(data.offer ? [["offer", "Offer"]] : []);
+    const tabs = [["details", "My details"], ["documents", "Documents"], ["interviews", "Interviews"]].concat(data.offer ? [["offer", "Offer"]] : [], [["messages", "Messages"]]);
     if (!tabs.some(([k]) => k === tab)) tab = "details";
     const pend = (data.documents_pending || []).length;
-    $("#cBody").innerHTML = `<nav class="cand-tabs">${tabs.map(([k, l]) => `<button data-tab="${k}" class="${tab === k ? "active" : ""}">${esc(l)}${k === "documents" && pend ? ` <span class="dot-count">${pend}</span>` : ""}</button>`).join("")}</nav>
-      <section class="cand-card">${tab === "details" ? details() : tab === "documents" ? documents() : tab === "interviews" ? interviews() : offer()}</section>`;
+    const unread = tab === "messages" ? 0 : data.messages_unread || 0;
+    const count = (k) => (k === "documents" && pend ? pend : k === "messages" && unread ? unread : 0);
+    $("#cBody").innerHTML = `<nav class="cand-tabs">${tabs.map(([k, l]) => `<button data-tab="${k}" class="${tab === k ? "active" : ""}">${esc(l)}${count(k) ? ` <span class="dot-count">${count(k)}</span>` : ""}</button>`).join("")}</nav>
+      <section class="cand-card">${tab === "details" ? details() : tab === "documents" ? documents() : tab === "interviews" ? interviews() : tab === "messages" ? messages() : offer()}</section>`;
+    if (tab === "messages") {
+      const list = $("#mList"); if (list) list.scrollTop = list.scrollHeight;
+      if (data.messages_unread) { data.messages_unread = 0; API.post(`${base()}/messages/read`).catch(() => {}); }   // HR's messages are read now
+    }
+  }
+
+  function messages() {
+    const list = data.messages || [];
+    const at = (s) => new Date(s).toLocaleString("en-GB", { timeZone: "Asia/Dubai", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
+    return `<h3>Messages</h3><p class="muted">Write to the HR team about this application. HR answers here.</p>
+      <div class="msg-list" id="mList">${list.length ? list.map((m) => `<div class="msg ${m.from === "hr" ? "msg-hr" : "msg-me"}">
+          <div class="msg-who">${esc(m.from === "hr" ? "Nishka HR" : "You")} · ${esc(at(m.at))}</div><div class="msg-text">${esc(m.text)}</div></div>`).join("")
+        : '<p class="muted">No messages yet.</p>'}</div>
+      ${data.can_message === false ? "" : `<form id="mForm" class="msg-form"><textarea name="text" rows="3" maxlength="2000" placeholder="Write your message…" required></textarea>
+        <button class="btn btn-solid" type="submit">Send</button></form>`}`;
   }
   const closed = () => CLOSED_STAGES.includes(data.stage);
   const formLocked = () => closed() || data.stage === "offered";
@@ -148,6 +165,13 @@
     }
   });
   document.addEventListener("submit", (e) => {
+    if (e.target.id === "mForm") {
+      e.preventDefault();
+      const text = e.target.text.value.trim();
+      if (text.length < 2) { toast("Please write your message first.", true); return; }
+      act(() => API.post(`${base()}/messages`, { text }), "Message sent to HR.", "messages");
+      return;
+    }
     if (e.target.id !== "upForm") return;
     e.preventDefault();
     const f = e.target.file.files[0];

@@ -423,3 +423,13 @@ tr.withdrawn td{color:#999}
 .cand-ok{color:#2e7d4f;font-weight:400;margin-top:14px}
 .cand-note{background:#fff;border:1px solid #eadfd8;padding:18px;margin:18px 0}
 @media (max-width:700px){.cand-upload{grid-template-columns:1fr}.cand-doc{flex-direction:column}.cand-doc-side{align-items:flex-start}}
+/* messages with HR on the candidate page */
+.msg-list{display:flex;flex-direction:column;gap:10px;max-height:420px;overflow-y:auto;margin:14px 0;padding:4px}
+.msg{max-width:80%;padding:10px 14px;border:1px solid #eadfd8;background:#faf6f3}
+.msg-hr{align-self:flex-start}
+.msg-me{align-self:flex-end;background:#fbe9ee;border-color:#f3c3d0}
+.msg-who{font-size:11px;color:#8a7a74;letter-spacing:.04em;margin-bottom:4px}
+.msg-text{white-space:pre-wrap;line-height:1.5}
+.msg-form{display:flex;flex-direction:column;gap:10px;margin-top:8px}
+.msg-form textarea{width:100%;padding:12px;border:1px solid #e3d6cf;font:inherit;resize:vertical}
+.msg-form .btn{align-self:flex-end}
